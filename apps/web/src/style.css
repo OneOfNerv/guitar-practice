@@ -197,3 +197,12 @@ aside#practice {
 #practice input[type=range] { flex: 1; height: 44px; cursor: pointer }
 #practice select { margin-left: 6px; padding: 0 5px }
 #practice > label { border-bottom: 1px solid #57769f29; margin-bottom: 8px }
+
+.meter-note, .click-volume { color: #516078; font-size: 13px }
+.click-volume span:last-child { width: 3em; text-align: right; font-variant-numeric: tabular-nums }
+.play { position: relative }
+.play:has(.pulses) svg { transform: translateY(-3px) scale(.86) }
+.pulses { position: absolute; bottom: 16%; display: flex; gap: 3px; align-items: center }
+.pulses i { width: 4px; height: 4px; border-radius: 50%; background: #ffffff65 }
+.pulses i.lit { background: white; box-shadow: 0 0 4px white; transform: scale(1.35) }
+.pulses i:first-child.lit { background: #ffe29b }

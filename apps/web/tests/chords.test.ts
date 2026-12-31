@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { render } from '../src/acoustic'
+import { render, renderClicks } from '../src/acoustic'
 import { chords, harmony, pitch, duration, lessons } from '../src/exercise'
-import { targets, interpolate } from '../src/pose'
+import { targets, interpolate, transitionSeconds } from '../src/pose'
 
 describe('chord practice', () => {
   it('strums the voiced strings only, in picking order', () => {
@@ -51,4 +51,34 @@ it('changes loop length without transposing the attack', () => {
   expect(slow).toHaveLength(12 * rate)
   expect(slow.slice(0,1024)).toEqual(normal.slice(0,1024))
   expect(render(harmony.slice(4,8),rate,.375)).toHaveLength(1.5 * rate)
+})
+
+it('unloads the moving finger before travel and seats it at the beat', () => {
+  const a = targets(chords[0].grip)
+  const b = targets(chords[1].grip)
+  const start = interpolate(a,b,.16).pads[2]!
+  expect(start.press).toBeLessThan(1)
+  expect(start.x).toBe(a.pads[2]!.x)
+  const airborne = interpolate(a,b,.5).pads[2]!
+  expect(airborne.press).toBe(0)
+  expect(airborne.lift).toBeGreaterThan(60)
+  for (const from of chords) for (const to of chords) {
+    expect(transitionSeconds(from.grip,to.grip,.375)).toBeLessThan(.19)
+    expect(interpolate(targets(from.grip),targets(to.grip),1)).toEqual(targets(to.grip))
+  }
+})
+
+it.each([40,85,160])('places accented clicks at the rounded sample offsets for %i BPM', bpm => {
+  const rate = 44100
+  const length = Math.round(8*rate*60/bpm)
+  const clicks = renderClicks(length,8,rate)
+  const peaks = Array.from({length:8},(_,i) => {
+    const onset = Math.round(length*i/8)
+    expect(clicks[onset]).toBe(0)
+    expect(clicks[onset+1]).toBeGreaterThan(0)
+    expect(clicks[onset+rate/10]).toBe(0)
+    return Math.max(...clicks.slice(onset,onset+3000))
+  })
+  expect(peaks[0]).toBeGreaterThan(peaks[1]!*1.3)
+  expect(peaks.slice(4)).toEqual(peaks.slice(0,4))
 })

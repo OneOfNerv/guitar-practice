@@ -142,3 +142,52 @@ test('mobile tempo, cancellable count-in and one-bar repeat', async ({page}, inf
   await expect(button('速度与循环')).toContainText('80 BPM')
   await expect(status).toContainText('第 1 小节')
 })
+
+test('metronome shares playback offset and supports live volume changes', async ({page},info) => {
+  await page.addInitScript(() => {
+    const original = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function(...args: Parameters<typeof original>) {
+      if (this.loop) {
+        const starts = JSON.parse(document.body.dataset.starts ?? '[]')
+        starts.push([args[0],args[1],this.buffer?.length])
+        document.body.dataset.starts = JSON.stringify(starts)
+      }
+      return original.apply(this,args)
+    }
+  })
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/')
+  const button = (name:string) => page.getByRole('button',{name,exact:true})
+  await button('下一拍').click()
+  await button('速度与循环').click()
+  const tick = page.getByRole('checkbox',{name:'节拍器',exact:true})
+  await tick.check()
+  await page.screenshot({path:info.outputPath('metronome.png')})
+  await button('完成').click()
+  await button('循环示范').click()
+  await expect(page.locator('.pulses .lit')).toHaveCount(1)
+  await button('速度与循环').click()
+  await page.getByLabel('节拍器音量').press('Home')
+  await expect(page.locator('.click-volume')).toContainText('0%')
+  await tick.uncheck()
+  await expect(page.locator('.pulses')).toHaveCount(0)
+  await button('完成').click()
+  await button('暂停示范').click()
+  const starts = JSON.parse((await page.locator('body').getAttribute('data-starts'))!)
+  expect(starts).toHaveLength(2)
+  expect(starts[0]).toEqual(starts[1])
+  expect(starts[0][1]).toBeCloseTo(.75)
+})
+
+test('rapid chord changes land on the last fingering', async ({page}) => {
+  await page.goto('/')
+  await page.waitForFunction(() => document.querySelector('canvas')?.width === 1080)
+  const choose = (name:string) => page.getByRole('button',{name,exact:true}).click()
+  await choose('G6')
+  await choose('Fmaj7')
+  await choose('Am')
+  await expect(page.locator('.hand span:visible')).toHaveText(['1','2','3'])
+  await expect(page.locator('.hand span').nth(2)).toHaveCSS('opacity','1')
+  await expect(page.locator('.hand')).toHaveAttribute('aria-label',/3 指按 3 弦 2 品/)
+  await expect(page.locator('.hand span').nth(2)).toHaveAttribute('style',/left: 54.78/)
+})

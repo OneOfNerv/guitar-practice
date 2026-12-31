@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onUnmounted } from 'vue'
+import { computed, ref, onUnmounted, watch } from 'vue'
 import { strings, usePracticeSettings } from './preview'
 import { storeToRefs } from 'pinia'
 import FretHand from './FretHand.vue'
@@ -7,7 +7,7 @@ import { frequencyHz, type GuitarString } from '@guitar/core'
 import HandTab from './HandTab.vue'
 import { GuitarPlayer } from './acoustic'
 import { centres, chords, lessons, pitch, pluck, type Mode, type Stroke } from './exercise'
-import { colors } from './pose'
+import { colors, transitionSeconds } from './pose'
 
 const mode = ref<Mode>('和弦练习')
 const steps = computed(() => lessons[mode.value])
@@ -24,6 +24,10 @@ const selectedName = computed(() => names[midi.value % 12]! + (Math.floor(midi.v
 const playing = ref(false)
 const bpm = ref(80)
 const leadIn = ref(false)
+const metronome = ref(false)
+const clickVolume = ref(65)
+const level = computed(() => metronome.value ? clickVolume.value/100 : 0)
+watch(level, value => player?.metronome(value))
 const countdown = ref(0)
 const from = ref(1)
 const to = ref(4)
@@ -51,13 +55,14 @@ let epoch = 0
 const error = ref('')
 
 
-function pause() {
+function pause(nextGrip = current.value.grip) {
   epoch++
   playing.value = false
   countdown.value = 0
   cancelAnimationFrame(frame)
   player?.stop()
-  hand.value?.settle()
+  if (nextGrip === current.value.grip) hand.value?.settle()
+  else hand.value?.redirect()
   tab.value?.move(beat.value)
 }
 
@@ -71,9 +76,10 @@ function changeMode(value: Mode) {
 }
 
 function select(index: number) {
-  pause()
+  const target = (index + steps.value.length) % steps.value.length
+  pause(steps.value[target]!.grip)
   preview.value = undefined
-  beat.value = (index + steps.value.length) % steps.value.length
+  beat.value = target
   void audition(current.value.strokes)
 }
 
@@ -85,7 +91,7 @@ function pick(string: GuitarString) {
 }
 
 function chooseChord(index: number) {
-  pause()
+  pause(steps.value[index*4]!.grip)
   preview.value = undefined
   beat.value = index * 4
   void audition(steps.value[beat.value+1]!.strokes)
@@ -112,9 +118,14 @@ async function toggle() {
     if (beat.value < base || beat.value >= to.value * 4) beat.value = base
     const first = beat.value - base
     const count = leadIn.value ? 4 : 0
-    const scheduled = await player.start(score,first,true,muted.value,60/bpm.value,count)
+    const scheduled = await player.start(score,first,true,muted.value,60/bpm.value,count,level.value)
     if (token !== epoch || scheduled === undefined) return
     const { start, period: duration } = scheduled
+    const transitions = score.map((step,i) => {
+      const next = score[(i+1)%score.length]!
+      return next.grip === step.grip ? 0 : transitionSeconds(step.grip,next.grip,duration)
+    })
+    player.metronome(level.value)
     error.value = ''
     playing.value = true
     function draw() {
@@ -126,8 +137,9 @@ async function toggle() {
       beat.value = base + index
       const remaining = (1 - position + index) * duration
       const next = score[(index+1)%score.length]!
-      if (remaining < .21 && next.grip !== score[index]!.grip) {
-        hand.value?.approach(next.grip,1-remaining/.21)
+      const approach = transitions[index]!
+      if (remaining < approach) {
+        hand.value?.approach(next.grip,1-remaining/approach)
       }
       tab.value?.move(base + position)
       frame = requestAnimationFrame(draw)
@@ -171,6 +183,12 @@ onUnmounted(() => {
             @input="setTempo(($event.target as HTMLInputElement).valueAsNumber)">
           <button aria-label="加速" :disabled="bpm>=160" @click="setTempo(bpm+5)">+</button>
         </div>
+        <label>节拍器<span class="meter-note">每小节首拍加重</span><input v-model="metronome" aria-label="节拍器" type="checkbox"></label>
+        <div v-if="metronome" class="row click-volume">
+          <span>音量</span>
+          <input v-model.number="clickVolume" type="range" aria-label="节拍器音量" min="0" max="100" step="5">
+          <span>{{ clickVolume }}%</span>
+        </div>
         <label>播放前预备 4 拍<input v-model="leadIn" type="checkbox"></label>
         <div class="row"><b>A/B 循环</b>
           <button class="reset" @click="setLoop(1,bars)">全曲</button>
@@ -183,12 +201,15 @@ onUnmounted(() => {
             <option v-for="i in bars" :key="i" :value="i" :disabled="i<from">第 {{ i }} 小节</option>
           </select></label>
         </div>
-        <div class="row"><button class="reset" @click="setTempo(80); leadIn=false; setLoop(1,bars)">恢复默认</button>
+        <div class="row"><button class="reset" @click="setTempo(80); leadIn=false; metronome=false; clickVolume=65; setLoop(1,bars)">恢复默认</button>
           <button class="done" popovertarget="practice" popovertargetaction="hide">完成</button>
         </div>
       </aside>
       <button class="glass play" :aria-label="playing ? '暂停示范' : '循环示范'" @click="toggle">
         <svg viewBox="0 0 24 24"><path :d="playing ? 'M6 4h4v16H6z M14 4h4v16h-4z' : 'M6 3L21 12 6 21Z'"/></svg>
+        <span v-if="metronome" class="pulses" aria-hidden="true">
+          <i v-for="n in 4" :key="n" :class="{ lit: playing && n === (countdown ? 5-countdown : beat%4+1) }"/>
+        </span>
       </button>
       <div class="glass modes">
         <button v-for="(_,key) in lessons" :key="key" class="mode" :aria-current="mode===key || undefined"

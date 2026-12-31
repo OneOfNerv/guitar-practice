@@ -31,44 +31,70 @@ export function createHand(canvas: HTMLCanvasElement) {
   const fingers = [48, 50, 47, 40].map(radius => {
     const tip = new Mesh(sphere, skin)
     const base = new Mesh(sphere, skin)
-    const shaft = new Mesh(new TubeGeometry(), skin)
+    const path = new CatmullRomCurve3(Array.from({length:5},(_,j)=>new Vector3(0,j,0)))
+    const shaft = new Mesh(new TubeGeometry(path,32,radius,16),skin)
+    shaft.frustumCulled = false
     scene.add(tip, base, shaft)
-    return { radius, tip, base, shaft }
+    return { radius, tip, base, shaft, path }
   })
 
-  function pose({ centre, pads }: Pose) {
-    palm.position.set(centre, -178, -118)
-    fingers.forEach(({ radius, tip, base, shaft }, i) => {
-      const { press:reach, x:endX, y:endY, lift } = pads[i]!
+  // Solve the two segments between the palm and the last joint. The
+  // outward bend keeps the middle knuckle clear of the fingerboard.
+  const axis = new Vector3()
+  const bend = new Vector3()
+  const tangent = new Vector3()
+  const normal = new Vector3()
+  const cross = new Vector3()
+  const point = new Vector3()
+  const vertex = new Vector3()
+  function pose({ centre, pads, roll }: Pose) {
+    palm.position.set(centre, -178-roll*14, -118)
+    palm.rotation.z = roll*.09
+    fingers.forEach(({ radius, tip, base, shaft, path }, i) => {
+      const { press, x, y, lift } = pads[i]!
       const spread = i - 1.5
-      const x = centre + spread * 108
-      const y = 106 + spread * spread * 12 + (endY - 340) * .1
-      // Curled fingers point into the screen. The active finger unfolds
-      // towards the viewer at the middle joint before touching the string.
-      const root = new Vector3(x, -157, -101)
-      const knuckle = new Vector3(x, -y, 30)
-      const middle = new Vector3(x + (endX - x) * .42, -y - (endY - y) * .44, 164 + 26 * reach + lift*.4)
-      const distal = new Vector3(endX, -endY + 18 + reach * 44, 76 + 20 * reach + lift*.85)
-      const pad = new Vector3(endX, -endY, 28 + lift)
-      const path = new CatmullRomCurve3([root, knuckle, middle, distal, pad])
-      shaft.geometry.dispose()
-      const geometry = new TubeGeometry(path, 24, radius, 16)
+      const anchor = centre + spread * 108
+      const [root, knuckle, middle, distal, pad] = path.points as [Vector3,Vector3,Vector3,Vector3,Vector3]
+      root.set(anchor, -157+spread*roll*10, -101)
+      knuckle.set(anchor+spread*9,-118-12*spread**2-32*roll+spread*roll*10,30)
+      pad.set(x,-y,radius*.82+lift-press*4)
+      const angle = .36 + .35*press + .08*roll - .0012*lift
+      const length = [105,113,107,91][i]!
+      distal.set(x-spread*6,-y+Math.sin(angle)*length,pad.z+Math.cos(angle)*length)
+      const upper = [182,198,188,158][i]!
+      const lower = [139,150,145,123][i]!
+      axis.subVectors(distal,knuckle)
+      const distance = Math.min(axis.length(),upper+lower-4)
+      axis.normalize()
+      knuckle.copy(distal).addScaledVector(axis,-distance)
+      const along = (upper**2-lower**2+distance**2)/(2*distance)
+      bend.set(spread*.055,-.26,1)
+      bend.addScaledVector(axis,-axis.dot(bend)).normalize()
+      middle.copy(knuckle).addScaledVector(axis,along)
+        .addScaledVector(bend,Math.sqrt(Math.max(0,upper**2-along**2)))
+
+      // Reuse the mesh and transport the ring normal along the curved finger.
+      const geometry = shaft.geometry
       const vertices = geometry.attributes.position!
-      const v = new Vector3()
-      for (let j = 0; j <= 24; j++) {
-        const t = j / 24
-        const centreline = path.getPointAt(t)
-        const width = 1.06 - .24*t + .045*Math.cos(t*6*Math.PI)
+      normal.set(1,0,0)
+      for (let j = 0; j <= 32; j++) {
+        const t = j / 32
+        path.getPoint(t,point)
+        path.getTangent(t,tangent)
+        cross.crossVectors(tangent,normal).normalize()
+        normal.crossVectors(cross,tangent)
+        const width = radius*(1.08-.26*t+.044*Math.cos(t*8*Math.PI))
         for (let k = 0; k <= 16; k++) {
-          const index = j*17+k
-          v.fromBufferAttribute(vertices,index).lerp(centreline,1-width)
-          vertices.setXYZ(index,v.x,v.y,v.z)
+          const theta = k*Math.PI/8
+          vertex.copy(point).addScaledVector(normal,-width*Math.cos(theta))
+            .addScaledVector(cross,width*Math.sin(theta))
+          vertices.setXYZ(j*17+k,vertex.x,vertex.y,vertex.z)
         }
       }
+      vertices.needsUpdate = true
       geometry.computeVertexNormals()
-      shaft.geometry = geometry
       tip.position.copy(pad)
-      tip.scale.setScalar(radius * .865)
+      tip.scale.set(radius*.87,radius*.89,radius*(.9-.09*press))
       base.position.copy(root)
       base.scale.setScalar(radius * 1.11)
     })

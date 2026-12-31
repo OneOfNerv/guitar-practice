@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Grip } from './exercise'
-import { colors, targets, interpolate, type Pose } from './pose'
+import { colors, targets, interpolate, transitionSeconds, type Pose } from './pose'
 
 const props = defineProps<{ grip: Grip, mirror: boolean }>()
 const canvas = ref<HTMLCanvasElement>()
@@ -17,7 +17,10 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 function draw(pose: Pose) {
   current = pose
   hand?.pose(pose)
-  if (wrist.value) wrist.value.style.left = (pose.centre-75)/2172*100+'%'
+  if (wrist.value) {
+    wrist.value.style.left = (pose.centre-75+pose.roll*22)/2172*100+'%'
+    wrist.value.style.transform = 'skewX('+(-16+pose.roll*7)+'deg)'
+  }
   markers.value.forEach(el => {
     const pad = pose.pads[Number(el.dataset.index)]!
     el.style.left = pad.x/2172*100+'%'
@@ -27,9 +30,10 @@ function draw(pose: Pose) {
   })
 }
 
-// The player calls this in the last 210 ms of a beat, using audio time.
+// The player calls this during the approach to the next beat, using audio time.
 let origin: Pose
 let goal: Pose
+
 function approach(grip: Grip, progress: number) {
   if (reduced.matches) return
   if (destination !== grip) {
@@ -45,16 +49,22 @@ function settle() {
   destination = props.grip
   draw(targets(props.grip))
 }
-defineExpose({ approach, settle })
-watch(() => props.grip, grip => {
+// Keep the current joint positions when a new manual target interrupts playback.
+function redirect() {
+  cancelAnimationFrame(frame)
+  destination = props.grip
+}
+defineExpose({ approach, settle, redirect })
+watch(() => props.grip, (grip,previous) => {
   if (grip === destination || reduced.matches) return settle()
   cancelAnimationFrame(frame)
   destination = grip
   const from = current
   const to = targets(grip)
+  const duration = transitionSeconds(previous,grip)*1000
   const start = performance.now()
   function step(now: number) {
-    const t = (now-start)/235
+    const t = (now-start)/duration
     draw(interpolate(from,to,t))
     if (t < 1) frame = requestAnimationFrame(step)
   }

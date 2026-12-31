@@ -67,10 +67,29 @@ export function render(steps: Step[], rate: number, duration = defaultDuration) 
   return samples
 }
 
+// Match the guitar buffer sample-for-sample, including non-integer beat lengths.
+export function renderClicks(length: number, beats: number, rate: number) {
+  const pcm = new Float32Array(length)
+  for (let i = 0; i < beats; i++) {
+    const onset = Math.round(i * length / beats)
+    const accent = i % 4 === 0
+    const hz = accent ? 1480 : 990
+    for (let j = 0; j < rate*.065; j++) {
+      const t = j / rate
+      const phase = 2*Math.PI*hz*t
+      const envelope = Math.min(1,t*1000)*Math.exp(-112*t)
+      pcm[onset+j] = (accent ? .48 : .32)*envelope*(Math.sin(phase)+.22*Math.sin(phase*1.83))
+    }
+  }
+  return pcm
+}
+
+type Pulse = { source: AudioBufferSourceNode, level: GainNode }
+
 export class GuitarPlayer {
   readonly clock = new AudioContext()
   private cache = new WeakMap<Step[],{ buffer: AudioBuffer, duration: number }>()
-  private current?: { source: AudioBufferSourceNode, gain: GainNode, clicks: OscillatorNode[] }
+  private current?: { source: AudioBufferSourceNode, gain: GainNode, clicks: OscillatorNode[], pulse?: Pulse }
   private request = 0
 
   stop() {
@@ -81,15 +100,20 @@ export class GuitarPlayer {
     gain.gain.cancelScheduledValues(now)
     gain.gain.setTargetAtTime(0,now,.006)
     source.stop(now+.035)
+    this.current.pulse?.source.stop(now+.035)
     for (const click of this.current.clicks) click.stop(now+.035)
     delete this.current
+  }
+
+  metronome(level: number) {
+    this.current?.pulse?.level.gain.setTargetAtTime(level,this.clock.currentTime,.005)
   }
 
   volume(muted: boolean) {
     this.current?.gain.gain.setTargetAtTime(muted ? 0 : 1, this.clock.currentTime, .012)
   }
 
-  async start(steps: Step[], first: number, loop: boolean, muted = false, duration = defaultDuration, count = 0) {
+  async start(steps: Step[], first: number, loop: boolean, muted = false, duration = defaultDuration, count = 0, level = 0) {
     this.stop()
     const token = this.request
     await this.clock.resume()
@@ -114,10 +138,22 @@ export class GuitarPlayer {
     }
     // Use the rounded buffer length for the display clock too.
     const period = buffer.duration / steps.length
+    let pulse: Pulse | undefined
+    if (loop) {
+      const tick = this.clock.createBufferSource()
+      tick.buffer = this.clock.createBuffer(1,buffer.length,buffer.sampleRate)
+      tick.buffer.copyToChannel(renderClicks(buffer.length,steps.length,buffer.sampleRate),0)
+      tick.loop = true
+      const volume = this.clock.createGain()
+      volume.gain.value = level
+      tick.connect(volume).connect(gain)
+      tick.onended = () => { tick.disconnect(); volume.disconnect() }
+      pulse = { source:tick, level:volume }
+    }
     const cue = this.clock.currentTime + .035
     const start = cue + count * period
     const clicks: OscillatorNode[] = []
-    this.current = { source,gain,clicks }
+    this.current = { source,gain,clicks, ...(pulse && { pulse }) }
     gain.gain.value = muted ? 0 : 1
     for (let i = 0; i < count; i++) {
       const time = cue + i * period
@@ -132,6 +168,7 @@ export class GuitarPlayer {
       click.stop(time+.065)
       clicks.push(click)
     }
+    pulse?.source.start(start,first*period)
     source.start(start,first*period)
     return { start, period }
   }
