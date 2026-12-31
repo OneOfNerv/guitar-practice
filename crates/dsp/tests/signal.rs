@@ -60,3 +60,31 @@ fn discontinuity() {
     assert!(!d.ready());
     assert_eq!(d.drain_events().count(), 0);
 }
+
+#[test]
+fn tuner_follows_sustained_pitch_without_another_attack() {
+    for rate in [44100, 48000] {
+        let mut detector = Detector::new(rate);
+        let mut phase = 0.0_f32;
+        for hz in [78.2, 82.41, 84.0, 110., 146.83, 196., 246.94, 329.63] {
+            let pcm: Vec<_> = (0..rate / 4)
+                .map(|_| {
+                    phase =
+                        (phase + std::f32::consts::TAU * hz / rate as f32) % std::f32::consts::TAU;
+                    0.3 * phase.sin() + 0.12 * (phase * 2.).sin()
+                })
+                .collect();
+            let readings: Vec<_> = pcm.chunks(512).filter_map(|x| detector.tune(x)).collect();
+            assert!((6..=8).contains(&readings.len()));
+            for f in readings.iter().rev().take(4) {
+                assert!((1200. * (f / hz).log2()).abs() < 2., "{rate} {hz} {f}");
+            }
+        }
+        assert_eq!(detector.tune(&vec![0.; rate / 10]), Some(0.));
+        assert_eq!(detector.tune(&vec![1.; rate / 10]), Some(0.));
+        assert!(detector.clipped);
+        detector.reset();
+        assert_eq!(detector.tune(&[0.; 512]), None);
+        assert_eq!(detector.drain_events().count(), 0);
+    }
+}

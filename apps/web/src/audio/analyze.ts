@@ -4,7 +4,8 @@ import { click, echo, estimate } from './calibration'
 
 const db = (x:number) => 20*Math.log10(Math.max(x,1e-6))
 type Trial = {method:'speaker'|'tap', frames:number[], samples:number[], signal:Float32Array}
-self.onmessage = async ({data:{port,rate,epoch}}:MessageEvent<{port:MessagePort,rate:number,epoch:number}>) => {
+type Setup = {port:MessagePort,rate:number,epoch:number,tuning:boolean}
+self.onmessage = async ({data:{port,rate,epoch,tuning}}:MessageEvent<Setup>) => {
   try {
     await init()
     const dsp=new Detector(rate)
@@ -27,6 +28,11 @@ self.onmessage = async ({data:{port,rate,epoch}}:MessageEvent<{port:MessagePort,
           dsp.reset()
           trial=undefined
           self.postMessage({gap:true,lost,processedFrame:next})
+          return
+        }
+        if(tuning) {
+          const hz=dsp.tune(pcm)
+          if(hz!==undefined) self.postMessage({tuning:{hz,clipped:dsp.clipped()}})
           return
         }
         dsp.push(pcm,frame0)

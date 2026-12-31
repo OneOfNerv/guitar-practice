@@ -56,14 +56,14 @@ const imported=!!props.song
 const songScore=computed(()=>chordView.value?arrangement.value.playback:props.song!.score)
 const fingerings=computed(()=>{
   const hands:Fingering[]=[]
-  if(chordView.value){
+  if(imported){
     const {shapes}=arrangement.value
     shapes.forEach((shape,i)=>hands.push(shape===shapes[i-1]?hands[i-1]!:fingering(shape.notes,hands.at(-1)?.grip)))
   }
   return hands
 })
 const steps = computed<Step[]>(() => imported
-  ? songScore.value.targets.map((t,i)=>({name:'',grip:fingerings.value[i]?.display??[],strokes:t.notes}))
+  ? songScore.value.targets.map((t,i)=>({name:'',grip:chordView.value?fingerings.value[i]!.display:[],strokes:t.notes}))
   : drill.value?.steps??lessons[mode.value as Mode])
 const score=computed(()=>imported?songScore.value:lessonScore(mode.value,steps.value,undefined,division.value))
 const following=ref(false)
@@ -115,9 +115,21 @@ watch(()=>steps.value[beat.value]?.name,name=>{
   }
 },{flush:'post'})
 const count=computed(()=>beatCount(beat.value,division.value))
-const fingeringNow=computed(()=>fingerings.value[beat.value])
-const shapeNow=computed(()=>chordView.value?arrangement.value.shapes[beat.value]:undefined)
-const showHand = computed(()=>imported?chordView.value && !noChords.value && fingeringNow.value?.source!=='仅示弦品':steps.value.some(s=>s.grip.length))
+const originalFollow=computed(()=>imported && following.value && focus.value==='曲谱')
+// Original targets and grouped attacks have different indices. Align by score time.
+const coachIndex=computed(()=>chordView.value?beat.value:
+  originalFollow.value?indexAt(arrangement.value.playback.targets,tick.value):-1)
+const shapeNow=computed(()=>{
+  if(coachIndex.value<0)return
+  const shape=arrangement.value.shapes[coachIndex.value]
+  if(originalFollow.value && (!shape?.chordLabel || tick.value>=shape.end))return
+  return shape
+})
+const fingeringNow=computed(()=>{
+  if(shapeNow.value)return fingerings.value[coachIndex.value]
+  if(originalFollow.value && notes.value.length)return fingering(notes.value)
+})
+const showHand = computed(()=>imported?!!fingeringNow.value && !noChords.value && fingeringNow.value.source!=='仅示弦品':steps.value.some(s=>s.grip.length))
 const pagedTab = computed(()=>imported || !!drill.value || (!harmony.value && steps.value.length!==8))
 const current = computed(() => steps.value[beat.value]!)
 const preview = ref<Stroke>()
@@ -161,12 +173,12 @@ const from = ref(1)
 const bars = computed(() => score.value.bars.length)
 const to = ref(bars.value)
 const chordIndices=computed(()=>{
-  if(!chordView.value)return []
+  if(!chordView.value && !originalFollow.value)return []
   const start=score.value.bars[from.value-1]!.start,end=score.value.bars[to.value-1]!.end
-  return score.value.targets.flatMap((t,i)=>t.chordLabel && t.start>=start && t.start<end?[i]:[])
+  return arrangement.value.playback.targets.flatMap((t,i)=>t.chordLabel && t.start>=start && t.start<end?[i]:[])
 })
 const noChords=computed(()=>chordView.value && !chordIndices.value.length)
-const nextChord=computed(()=>chordIndices.value.find(i=>i>beat.value)??chordIndices.value[0])
+const nextChord=computed(()=>chordIndices.value.find(i=>i>coachIndex.value)??chordIndices.value[0])
 const shapeIndex=computed(()=>shapeNow.value?indexAt(score.value.targets,shapeNow.value.start):beat.value)
 function jumpChord(direction:number){
   const indices=chordIndices.value
@@ -620,7 +632,7 @@ onUnmounted(() => {
         <button v-if="!harmony" :disabled="locked||noChords" class="mode train" @click="openFollow">跟练</button>
       </div>
       <output class="glass" :role="following?'presentation':'status'">
-        <template v-if="shapeNow && !preview">
+        <template v-if="chordView && shapeNow && !preview">
           <span class="song-shape">{{ shapeNow.chordLabel || '休' }}</span>
           <div>{{ arrangement.inferred.has(shapeNow.id)?'推断手型':active?'同时拨弦':noChords?'暂无手型':'等待换弦' }}<strong>第 {{ barIndex+1 }} 小节</strong></div>
         </template>
@@ -688,7 +700,7 @@ onUnmounted(() => {
       </small>
       <div class="neck">
       <div class="guitar" :class="{ mirror }">
-        <FretHand v-if="showHand" ref="hand" v-show="!preview || harmony || chordView" :grip="current.grip" :mirror="mirror" :base="imported?fretBase:0" />
+        <FretHand v-if="showHand" ref="hand" v-show="!preview || harmony || chordView" :grip="fingeringNow?.display??current.grip" :mirror="mirror" :base="imported?fretBase:0" />
         <img src="./assets/acoustic.png" alt="六弦木吉他指板" draggable="false">
         <template v-if="imported">
           <span v-for="n in showHand?notes.filter(n=>!n.fret):notes" :key="n.string" class="spot"
@@ -705,7 +717,7 @@ onUnmounted(() => {
       <PickingHand v-if="rightHand && !noChords" ref="pickingHand" :action="pickAction" :mirror="mirror"
         :cycle="cycle" :running="(playing && !countdown) || following" @replay="replayPick"/>
     </div>
-    <ChordCoach v-if="fingeringNow && shapeNow && nextChord!==undefined" :hand="fingeringNow" :target="shapeNow"
+    <ChordCoach v-if="fingeringNow && nextChord!==undefined" :hand="fingeringNow" :target="shapeNow??score.targets[beat]!"
       :next="fingerings[nextChord]!" :next-target="arrangement.shapes[nextChord]!" :slow="slow" :following="following"
       @slow="slowChange"/>
     <HandTab ref="tab" :inert="following" :begin="playing ? offset : 0" :end="playing ? to*perBar : steps.length"

@@ -208,6 +208,7 @@ onUnmounted(()=>finish(''))
     <b v-if="songTitle">{{ songTitle }}</b>
     <p>第 {{ from }}–{{ to }} 小节 · {{ bpm?bpm+' BPM':rate+'×' }} · 仅在本机分析，不录音</p>
     <p v-if="timingOnly">按谱面每组音拨一次或扫一次。只判断起音早晚，音高和和弦清晰度请录音自检。</p>
+    <p v-else-if="songTitle">跟练时，指板显示左手指法，亮弦提示当前拨弦。手型和和弦名可由弦品推算，仅供参考。</p>
     <p v-if="rhythm">用节拍跟练检查起音时机。重音、拨向和休止时的余音请录音自检。</p>
     <div v-if="status" role="status">
       <b>{{ status }}</b>

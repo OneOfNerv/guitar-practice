@@ -1,6 +1,48 @@
 import { readdirSync } from 'node:fs'
 import {expect,test} from '@playwright/test'
 
+test('tuner tracks one continuous tone, settles on silence and releases the mic',async({page})=>{
+  await page.addInitScript(()=>{
+    navigator.mediaDevices.getUserMedia=async()=>{
+      const ctx=new AudioContext(), mic=ctx.createMediaStreamDestination()
+      const tone=ctx.createOscillator(), gain=ctx.createGain()
+      tone.frequency.value=78.2
+      gain.gain.value=.25
+      tone.connect(gain).connect(mic)
+      tone.start()
+      document.addEventListener('pitch',e=>{
+        const hz=(e as CustomEvent<number>).detail
+        if(hz)tone.frequency.value=hz
+        else tone.stop()
+      })
+      document.addEventListener('check',()=>document.body.dataset.track=mic.stream.getTracks()[0]!.readyState)
+      await ctx.resume()
+      return mic.stream
+    }
+  })
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/?tools=0')
+  const pitch=(hz:number)=>page.evaluate(detail=>document.dispatchEvent(new CustomEvent('pitch',{detail})),hz)
+  const status=page.getByRole('status'), needle=page.locator('.needle')
+  await page.getByText('开启麦克风').click()
+  await expect(status).toContainText('偏低')
+  await expect(needle).toHaveAttribute('style',/rotate\(-82deg\)/)
+  await pitch(82.41)
+  await expect(status).toHaveText('音准合适')
+  await expect(page.getByLabel('6 弦 · E2')).toHaveClass(/tuned/)
+  await pitch(84)
+  await expect(status).toContainText('偏高')
+  await expect(needle).toHaveAttribute('style',/rotate\([1-9]/)
+  await pitch(329.63)
+  await expect(page.getByLabel('1 弦 · E4')).toHaveClass(/selected/)
+  await pitch(0)
+  await expect(status).toContainText('请拨响')
+  await expect(needle).toHaveAttribute('style',/rotate\(0deg\)/)
+  await page.getByText('节拍器').click()
+  await page.evaluate(()=>document.dispatchEvent(new Event('check')))
+  await expect(page.locator('body')).toHaveAttribute('data-track','ended')
+})
+
 test('denial is explicit, does not retry or disable practice',async({page})=>{
   await page.addInitScript(()=>{
     navigator.mediaDevices.getUserMedia=async()=>{

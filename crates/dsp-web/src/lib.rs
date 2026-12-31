@@ -22,6 +22,9 @@ impl Detector {
     pub fn reset(&mut self) {
         self.0.reset();
     }
+    pub fn tune(&mut self, samples: &[f32]) -> Option<f32> {
+        self.0.tune(samples)
+    }
     // Flat records: onset, last analyzed frame, Hz (zero while pending), quality.
     pub fn drain_events(&mut self) -> Vec<f64> {
         self.0

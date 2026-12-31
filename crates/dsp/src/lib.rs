@@ -57,16 +57,41 @@ impl Detector {
     pub fn ready(&self) -> bool {
         self.count >= self.rate
     }
+    fn append(&mut self, v: f32) {
+        if self.ring.len() == self.window {
+            self.ring.pop_front();
+        }
+        self.ring.push_back(v);
+        self.count += 1;
+    }
+    /// Alternative to push for a dedicated tuning session. Sample the latest
+    /// window at about 30 Hz, even when there has been no new attack.
+    /// None means wait for more PCM, zero means no reliable guitar pitch.
+    pub fn tune(&mut self, samples: &[f32]) -> Option<f32> {
+        for &v in samples {
+            self.append(v);
+        }
+        if self.count < self.rate / 30 || self.ring.len() < self.window {
+            return None;
+        }
+        self.count %= self.rate / 30;
+        let x = self.ring.make_contiguous();
+        self.clipped = x.iter().any(|v| v.abs() >= 0.995);
+        let power = x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32;
+        if self.clipped || power < 0.000002 {
+            return Some(0.);
+        }
+        Some(match yin(x, self.rate, &mut self.work) {
+            Some((hz, confidence)) if confidence >= 0.88 && hz <= 400. => hz,
+            _ => 0.,
+        })
+    }
     pub fn push(&mut self, samples: &[f32], frame0: u64) {
         if self.next.is_some_and(|f| f != frame0) {
             self.reset();
         }
         for (i, &v) in samples.iter().enumerate() {
-            if self.ring.len() == self.window {
-                self.ring.pop_front();
-            }
-            self.ring.push_back(v);
-            self.count += 1;
+            self.append(v);
             if self.count.is_multiple_of(self.hop) {
                 self.analyze(frame0 + i as u64);
             }

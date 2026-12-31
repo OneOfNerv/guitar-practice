@@ -17,7 +17,7 @@ const movable=computed(()=>!single.value && props.hand.source!=='仅示弦品' &
   <section class="coach" aria-label="和弦指法与换指">
     <div class="instructions">
       <div class="positions">
-        <b>{{ hand.source }}</b>
+        <b>{{ following && target.chordLabel ? target.chordLabel+' · ' : '' }}{{ hand.source }}</b>
         <span v-for="p in hand.grip" :key="p.finger">
           <i :style="{background:colors[p.finger-1]}">{{ p.finger }}</i>
           {{ fingerNames[p.finger-1] }}{{ p.barreTo?'横按':'' }} {{ locationOf(p) }}

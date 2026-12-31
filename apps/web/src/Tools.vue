@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import {computed, onUnmounted, ref, shallowRef, watch} from 'vue'
-import {frequencyHz, STANDARD_TUNING} from '@guitar/core'
-import {Session, type Report} from './audio/session'
+import {computed, onUnmounted, ref, watch} from 'vue'
+import {STANDARD_TUNING} from '@guitar/core'
+import Tuner from './Tuner.vue'
 import {GuitarPlayer, renderClicks} from './acoustic'
 import {pluck, stringsByPitch, type Stroke} from './exercise'
 import {dictionary} from './drills/dictionary'
@@ -19,45 +19,6 @@ async function play(notes:Stroke[]){
   player.score=lessonScore('preview',[])
   try {await player.audition(notes)}
   catch {error.value='试听失败，请检查音频输出。'}
-}
-
-const mic=shallowRef<Session>()
-const status=ref('开启后，逐根拨响空弦。')
-const hz=ref(0), manual=ref(0)
-let expiry=0, epoch=0
-const midi=computed(()=>69+12*Math.log2(hz.value/440))
-const target=computed(()=>manual.value || strings.reduce((a,b)=>
-  Math.abs(STANDARD_TUNING[a.id-1]!-midi.value)<=Math.abs(STANDARD_TUNING[b.id-1]!-midi.value)?a:b).id)
-const cents=computed(()=>Math.round((midi.value-STANDARD_TUNING[target.value-1]!)*100))
-function receive(data:Report){
-  if(data.error){
-    mic.value=undefined
-    status.value=data.error
-    hz.value=0
-    clearTimeout(expiry)
-    return
-  }
-  if(data.gap)hz.value=0
-  const h=data.health
-  if(h)status.value=!h.ready?'请保持安静 1 秒':h.clipped?'请远离麦克风':h.noise > -35?'环境较响，请在安静处重试':'请拨响一根琴弦'
-  const note=data.events?.at(-1)
-  if(note?.hz){
-    hz.value=note.hz
-    clearTimeout(expiry)
-    expiry=window.setTimeout(()=>hz.value=0,3500)
-  }
-}
-function listen(){
-  if(mic.value)return mic.value.stop('麦克风已关闭')
-  if(!navigator.mediaDevices?.getUserMedia){
-    status.value='请通过 HTTPS 或 localhost 使用麦克风'
-    return
-  }
-  try {
-    status.value='等待麦克风授权…'
-    mic.value=new Session(++epoch,receive)
-    void mic.value.start(()=>{})
-  }catch{status.value='无法启动音频'}
 }
 
 const bpm=ref(80), meter=ref(4), running=ref(false), beat=ref(0)
@@ -113,7 +74,6 @@ const board=computed(()=>strings.map(s=>frets.value.map(fret=>{
 
 function stop(){
   pause()
-  mic.value?.stop('麦克风已关闭')
   player.dispose()
   player=new GuitarPlayer()
   if(ctx)void ctx.close()
@@ -130,23 +90,9 @@ onUnmounted(()=>{stop();document.removeEventListener('visibilitychange',hide)})
 </script>
 <template>
 <div class="tabs"><button v-for="(name,i) in tools" :key="name" :aria-pressed="tab===i" @click="tab=i">{{ name }}</button></div>
-<div class="panel tools">
-  <template v-if="tab===0">
-    <h2>标准调弦</h2>
-    <div class="choices tuning">
-      <button :aria-pressed="!manual" @click="manual=0">自动</button>
-      <button v-for="s in stringsByPitch" :aria-pressed="manual===s" @click="manual=s">{{ s }} 弦 · {{ strings[s-1]!.name }}</button>
-    </div>
-    <div class="display" :class="{ok:hz && Math.abs(cents)<=5}">
-      {{ hz||manual ? strings[target-1]!.name : '—' }}
-    </div>
-    <div class="gauge"><i v-if="hz" :style="{left:Math.max(0,Math.min(100,50+cents))+'%'}"/></div>
-    <p v-if="hz">{{ hz.toFixed(2) }} Hz · {{ cents>0?'+':'' }}{{ cents }} 音分 · {{ Math.abs(cents)<=5?'音准合适':cents<0?'偏低':'偏高' }}</p>
-    <p v-else>{{ manual?'目标 '+frequencyHz(STANDARD_TUNING[target-1]!).toFixed(2)+' Hz':'A4 = 440 Hz' }}</p>
-    <p role="status">{{ status }}</p>
-    <button class="primary action" @click="listen">{{ mic?'关闭麦克风':'开启麦克风' }}</button>
-  </template>
-  <template v-else-if="tab===1">
+<Tuner v-if="tab===0"/>
+<div v-else class="panel tools">
+  <template v-if="tab===1">
     <h2>节拍器</h2>
     <div class="choices">
       <button v-for="n in [2,3,4]" :aria-pressed="meter===n" @click="meter=n">{{ n }}/4</button>
@@ -205,17 +151,9 @@ onUnmounted(()=>{stop();document.removeEventListener('visibilitychange',hide)})
 .choices,.pips{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
 .choices button,select{min-height:42px;padding:0 16px;border-radius:24px;color:#28476e;background:#edf4ff;border:0;font:inherit;cursor:pointer}
 .choices button[aria-pressed=true],td button.root{background:var(--blue);color:white}
-@media(max-width:600px){
-  .tuning{display:grid;grid-template-columns:repeat(3,1fr)}
-  .tuning button{padding:0;min-height:44px;font-size:14px}
-  .tuning button:first-child{grid-column:1/-1}
-}
 .action{margin:10px auto}
 .display{font-size:52px;font-weight:700;color:#145ebd;margin:26px auto;font-variant-numeric:tabular-nums}
-.display.ok{color:#008263}
 .display small{font-size:18px}
-.gauge{position:relative;width:min(330px,90%);height:24px;margin:auto;background:linear-gradient(90deg,transparent 45%,#bcead9 45% 55%,transparent 55%),repeating-linear-gradient(90deg,#abc0de 0 1px,transparent 1px 5%)}
-.gauge i{position:absolute;top:-5px;bottom:-5px;width:4px;border-radius:4px;background:#1569d8;transform:translateX(-50%)}
 .choices input{width:min(50%,320px);height:42px}
 .pips{margin:18px 0}
 .pips i{height:17px;width:17px;border-radius:50%;background:#c4d5ee}

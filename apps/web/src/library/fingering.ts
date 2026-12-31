@@ -14,7 +14,7 @@ export interface Fingering {
   source:'原谱指法'|'建议指法'|'全部空弦'|'仅示弦品'|'休止'
 }
 
-export function fingering(notes:Note[],previous:Grip=[]):Fingering{
+export function fingering(notes:Pick<Note,'string'|'fret'|'finger'>[],previous:Grip=[]):Fingering{
   const pressed=notes.filter(n=>n.fret>0).sort((a,b)=>a.fret-b.fret || b.string-a.string)
   const base=Math.max(4,...pressed.map(n=>n.fret))-4
   const empty={grip:[],display:[],base}
