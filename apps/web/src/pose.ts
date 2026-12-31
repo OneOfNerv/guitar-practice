@@ -23,12 +23,12 @@ export function targets(grip: Grip) {
   const roll = Math.max(-1, Math.min(1,(reach-335)/155))
   const pads = [1,2,3,4].map(finger => {
     const p = stops.find(s => s.finger === finger)
-    return p ? { x:p.x,y:p.y,press:1,lift:0 } :
-      { x:centre + (finger-2.5)*124,y:[238,260,246,221][finger-1]! + roll*30,press:0,lift:38 }
+    return p ? { x:p.x,y:p.y,press:1,lift:0,barre:p.barreTo?p.y-centres[p.barreTo-1]!:0 } :
+      { x:centre + (finger-2.5)*124,y:[238,260,246,221][finger-1]! + roll*30,press:0,lift:38,barre:0 }
   })
   return separate({ centre,pads,roll })
 }
-type Pad = {x:number,y:number,press:number,lift:number}
+type Pad = {x:number,y:number,press:number,lift:number,barre:number}
 export type Pose = {centre:number,roll:number,pads:Pad[]}
 
 // Keep planted fingertips fixed. Resolve close passes by lifting the free
@@ -65,7 +65,7 @@ export function interpolate(from:Pose,to:Pose,t:number): Pose {
     pads: from.pads.map((p,i) => {
       const q = to.pads[i]!
       const distance = Math.hypot(q.x-p.x,q.y-p.y)
-      if (distance === 0 && p.press === q.press && p.lift === q.lift) return p
+      if (distance === 0 && p.press === q.press && p.lift === q.lift && p.barre===q.barre) return p
       // Longer reaches start earlier. Release pressure before lateral travel,
       // then seat the fingertip before transferring pressure to the string.
       const delay = .025*i + .07*Math.max(0,1-distance/180)
@@ -79,6 +79,7 @@ export function interpolate(from:Pose,to:Pose,t:number): Pose {
         x:mix(p.x,q.x,travel) + bend,
         y:mix(p.y,q.y,travel) - height*.32*curve,
         lift:mix(p.lift,q.lift,travel) + height*arc,
+        barre:mix(p.barre,q.barre,travel),
         press:p.press*(1-ease(u/.27)) + q.press*ease((u-.74)/.26),
       }
     }),

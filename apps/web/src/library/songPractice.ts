@@ -1,0 +1,111 @@
+import type {Note, PracticeScore, Target} from '@guitar/core'
+
+export const songModes=['曲谱','节奏练习','和弦练习'] as const
+export type SongMode=typeof songModes[number]
+export function songMode(value?:string|null):SongMode{
+  return songModes.find(m=>m===value)??'曲谱'
+}
+
+const roots=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B']
+const qualities:Record<string,string>={
+  '0,4,7':'','0,3,7':'m','0,3,6':'dim','0,4,7,10':'7','0,3,7,10':'m7','0,4,7,11':'maj7'
+}
+// Only name complete, unambiguous pitch sets. MIDI already includes the capo.
+function chordName(notes:Note[]){
+  const pitches=[...new Set(notes.map(n=>n.midi%12))]
+  for(const root of pitches){
+    const key=pitches.map(p=>(p-root+12)%12).sort((a,b)=>a-b).join()
+    if(Object.hasOwn(qualities,key))return roots[root]!+qualities[key]
+  }
+  return pitches.length<=2?pitches.map(p=>roots[p]).join('·'):'组合'
+}
+
+// A bass change can begin a second arpeggio before a string changes fret.
+// Prefer the half-bar boundary when both halves form different playable grips.
+function halfBarChange(source:PracticeScore,index:number,bar:PracticeScore['bars'][number]){
+  const mid=(bar.start+bar.end)/2
+  const left=new Map<number,number>(),right=new Map<number,number>()
+  for(let i=index;i<source.targets.length;i++){
+    const t=source.targets[i]!
+    if(t.start>=bar.end)break
+    if(t.notes.length!==1)return
+    const n=t.notes[0]!, hand=t.start<mid?left:right
+    if(hand.has(n.string) && hand.get(n.string)!==n.fret)return
+    hand.set(n.string,n.fret)
+  }
+  if(left.size>=3 && right.size>=3 &&
+    (left.size!==right.size || [...left].some(([s,f])=>right.get(s)!==f)))return mid
+}
+
+// Keep the original bar/tempo map. Collapse compatible runs of picked notes
+// to a single grip, never borrowing strings from a different bar or track.
+export function chordPractice(source:PracticeScore){
+  const targets:Target[]=[], inferred=new Set<string>()
+  let index=0
+  for(const bar of source.bars){
+    const split=halfBarChange(source,index,bar)
+    let cursor=bar.start
+    const rest=(end:number)=>{
+      if(end>cursor)targets.push({id:'rest-'+cursor,sourceBar:bar.sourceBar??0,start:cursor,end,grade:'rest',notes:[]})
+      cursor=end
+    }
+    const grip=new Map<number,Note>()
+    let first:Target|undefined, end=0, mutedBass=false
+    function flush(){
+      if(first && (grip.size>=3 || (grip.size>=2 && (first.notes.length>1 || mutedBass)))){
+        rest(first.start)
+        const notes=[...grip.values()].sort((a,b)=>b.string-a.string).map(n=>({...n,end}))
+        if(first.notes.length===1)inferred.add(first.id)
+        targets.push({...first,notes,end,grade:'display',chordLabel:first.chordLabel||chordName(notes)})
+        cursor=end
+      }
+      first=undefined
+      mutedBass=false
+      grip.clear()
+    }
+    while(index<source.targets.length && source.targets[index]!.start<bar.end){
+      const t=source.targets[index++]!
+      const notes=t.notes.filter(n=>!n.tieIn && n.technique!=='dead')
+      const n=notes[0]
+      // A muted bass can start a picking pattern. Keep its timing and string
+      // in the right hand without inventing a fretted note for the left.
+      if(t.notes.length===1 && t.notes[0]!.technique==='dead' && (t.start===bar.start || t.start===split)){
+        flush()
+        first=t
+        mutedBass=true
+        end=t.end
+        continue
+      }
+      // A slide, muted stroke or sustain is not evidence of a held grip.
+      if(!n || (notes.length===1 && (n.technique || t.grade!=='single'))){flush();continue}
+      const frets=[...grip.values(),n].map(v=>v.fret).filter(Boolean)
+      if(notes.length>1 || t.chordLabel || t.start>end || t.start===split ||
+        (grip.has(n.string) && grip.get(n.string)!.fret!==n.fret) ||
+        Math.max(...frets)-Math.min(...frets)>3)flush()
+      first??=t
+      for(const note of notes)if(note.finger || !grip.has(note.string))grip.set(note.string,note)
+      end=Math.min(t.end,source.targets[index]?.start??bar.end,bar.end)
+      if(notes.length>1)flush()
+    }
+    flush()
+    rest(bar.end)
+  }
+  // The left hand holds one shape while the right hand follows the actual
+  // notes. Keep a shared shape reference for each attack, including repeats.
+  const attacks:Target[]=[], shapes:Target[]=[]
+  let cursor=0
+  for(const shape of targets){
+    if(!inferred.has(shape.id)){
+      attacks.push(shape)
+      shapes.push(shape)
+      continue
+    }
+    while(cursor<source.targets.length && source.targets[cursor]!.start<shape.end){
+      const t=source.targets[cursor++]!
+      if(t.start<shape.start)continue
+      attacks.push(t.start===shape.start?{...t,chordLabel:shape.chordLabel!}:t)
+      shapes.push(shape)
+    }
+  }
+  return {score:{...source,targets},inferred,playback:{...source,targets:attacks},shapes}
+}

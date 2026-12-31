@@ -1,6 +1,6 @@
 import { STANDARD_TUNING, type GuitarString, type Finger } from '@guitar/core'
 
-export type Stop = { finger: Finger, string: GuitarString, fret: number }
+export type Stop = { finger: Finger, string: GuitarString, fret: number, barreTo?:GuitarString }
 export type Grip = readonly Stop[]
 export type Stroke = { string: GuitarString, fret: number, midi?: number }
 export type Step = { cue?:string, accent?:boolean, name: string, grip: Grip, strokes: Stroke[] }

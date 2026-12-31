@@ -3,13 +3,14 @@ import { watch, computed, onUnmounted, ref, shallowRef } from 'vue'
 import type { readGp5 } from '@guitar/gp-adapter'
 import type { PracticeScore } from '@guitar/core'
 import {params, historyRows,write} from '../journal'
-import { update, list, load, save, remove, type Entry } from './store'
+import { update, list, load, save, remove, selectedSong, selectSong, type Entry } from './store'
 import App from '../App.vue'
 
 type Info=ReturnType<typeof readGp5>['info']
 const entries=shallowRef<Entry[]>([])
 const info=shallowRef<Info>()
-const current=shallowRef<{entry:Entry,score:PracticeScore}>()
+const current=shallowRef<{entry:Entry,score:PracticeScore,linked:boolean}>()
+const selectedId=computed(()=>selectedSong(entries.value)?.id)
 const emit=defineEmits<{active:[boolean]}>()
 watch(current,v=>emit('active',!!v),{flush:'sync'})
 const index=ref(-1), written=ref(false), busy=ref(false)
@@ -36,7 +37,7 @@ void refresh().then(()=>{
   if(!params.has('song'))return
   const e=entries.value.find(e=>e.id===params.get('song'))
   history.replaceState(null,'','?library')
-  if(e)void reopen(e)
+  if(e)void reopen(e,true)
   else error.value='曲谱已移除，请重新导入。'
 })
 function reset(){
@@ -84,10 +85,11 @@ async function choose(event:Event){
         track:selection.value!.name,opened:Date.now(),updatedAt:Date.now(),bars:score.bars.length,parser}
       try {
         await save(entry,score)
+        selectSong(entry.id)
         storage.value=''
         await refresh()
       } catch { storage.value='本次曲谱未保存，请检查本机空间和存储权限。仍可临时预览。' }
-      current.value={entry,score}
+      current.value={entry,score,linked:false}
       reset()
     }
     const bytes=new Uint8Array(await file.arrayBuffer())
@@ -98,20 +100,22 @@ function start(){
   wait()
   worker!.postMessage({index:index.value,id:crypto.randomUUID(),written:written.value})
 }
-async function reopen(entry:Entry){
+async function reopen(entry:Entry,linked=false){
   reset()
   busy.value=true
   try {
     const score=await load(entry.id)
     if (!score || score.schema!==1) throw Error()
+    selectSong(entry.id)
     await edit(entry,{opened:Date.now()})
-    current.value={entry,score}
+    current.value={entry,score,linked}
   } catch { error.value='无法打开该记录，请重新导入原文件。' }
   finally { busy.value=false }
 }
 async function discard(entry:Entry){
   if (!confirm('从本机删除《'+entry.title+'》的 '+entry.track+' 轨？原文件不会删除。')) return
   try { await remove(entry.id)
+    if(selectedId.value===entry.id)selectSong('')
     for(const row of historyRows.value)if(row.song===entry.id)row.removed=true
     write('visits',historyRows.value)
     await refresh() }
@@ -156,7 +160,7 @@ async function discard(entry:Entry){
         <p v-if="!entries.length">从上方导入 GP5，选择六弦轨道后即可分段跟练。</p>
         <p v-if="entries.length && !filtered.length">这里还没有曲谱。</p>
         <div v-for="e in filtered" :key="e.id" class="line item">
-          <button class="song" @click="reopen(e)">{{ e.title }}
+          <button class="song" @click="reopen(e)">{{ e.title }} <small v-if="selectedId===e.id" class="selected">当前曲目</small>
             <small>{{ e.track }} · {{ e.bars }} 小节 · {{ e.filename }}</small>
           </button>
           <button :aria-pressed="!!e.favorite" aria-label="收藏" @click="edit(e,{favorite:!e.favorite})">{{ e.favorite?'★':'☆' }}</button>
@@ -186,5 +190,6 @@ button:disabled { opacity:.5; cursor:default }
 .item { border-top:1px solid #ffffff90; padding-top:12px; margin-top:12px }
 .song { flex:1; text-align:left; font-weight:650; font-size:18px; min-width:0 }
 .song:hover { color:#005fc6 }
+.song .selected { display:inline-block; color:#0758ab; background:#d6eaff; border-radius:12px; padding:1px 8px; font-size:12px }
 .delete { padding:0 8px }
 </style>

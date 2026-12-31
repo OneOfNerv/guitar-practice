@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,shallowRef,watch,nextTick} from 'vue'
-import {FollowTransport,type Attempt,type Plan,type PracticeScore} from '@guitar/core'
+import {FollowTransport,followTarget,type Attempt,type Plan,type PracticeScore} from '@guitar/core'
 import {Session,type Report} from '../audio/session'
 import {click} from '../audio/calibration'
 import FollowReport from './FollowReport.vue'
 
-const props=defineProps<{score:PracticeScore,from:number,to:number,rate:number,muted:boolean,rhythm?:boolean,bpm?:number|undefined}>()
+const props=defineProps<{score:PracticeScore,from:number,to:number,rate:number,muted:boolean,rhythm?:boolean,bpm?:number|undefined,timingOnly?:boolean,songTitle?:string|undefined}>()
 const emit=defineEmits<{active:[boolean],position:[number,number],retry:[number],judged:[Attempt]}>()
-const mode=ref<Plan['mode']>(props.rhythm?'tempo':'wait'), rounds=ref(1), audible=ref(false)
+const mode=ref<Plan['mode']>(props.timingOnly?'rhythm':props.rhythm?'tempo':'wait'), rounds=ref(1), audible=ref(false)
 const active=ref(false), status=ref(''), feedback=ref(''), compensation=ref('')
 const report=shallowRef<FollowTransport>()
 const paused=shallowRef<FollowTransport>()
@@ -18,7 +18,7 @@ function open(){
 }
 defineExpose({open})
 watch([mode,rounds,()=>props.from,()=>props.to],()=>{paused.value=undefined})
-const eligible=computed(()=>props.score.targets.some(t=>t.grade==='single' &&
+const eligible=computed(()=>props.score.targets.some(t=>followTarget(t,mode.value) &&
   t.start>=props.score.bars[props.from-1]!.start && t.start<props.score.bars[props.to-1]!.end))
 const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B']
 const name=(midi:number)=>names[midi%12]!+(Math.floor(midi/12)-1)
@@ -123,7 +123,7 @@ function receive(data:Report){
       if(!h.ready) return
       if(unhealthy) return finish('环境噪声过大或削波，请调整距离后重试')
       const plan={mode:mode.value,from:props.from,to:props.to,rate:props.rate,rounds:rounds.value,
-        sampleRate:ctx.sampleRate,epoch,offsetMs:mode.value==='tempo'?offset(ctx.sampleRate):0}
+        sampleRate:ctx.sampleRate,epoch,offsetMs:mode.value!=='wait'?offset(ctx.sampleRate):0}
       let transport:FollowTransport
       try {transport=new FollowTransport(props.score,plan,ctx.currentTime,paused.value)}
       catch(error){return finish(error instanceof Error?error.message:'无法初始化跟练')}
@@ -131,7 +131,7 @@ function receive(data:Report){
       run=transport
       paused.value=undefined
       running.value=true
-      if(!props.muted && audible.value && mode.value==='tempo'){
+      if(!props.muted && audible.value && mode.value!=='wait'){
         const samples=click(ctx.sampleRate)
         pulse=ctx.createBuffer(1,samples.length,ctx.sampleRate)
         pulse.getChannelData(0).set(samples)
@@ -150,10 +150,10 @@ function receive(data:Report){
   for(const d of data.events??[]){
     const result=run.input(d)
     if(!result){
-      if(!d.hz || d.confidence<.8) feedback.value='听到起音，等待稳定音高'
+      if(!props.timingOnly && (!d.hz || d.confidence<.8)) feedback.value='听到起音，等待稳定音高'
       continue
     }
-    const heard=name(Math.round(69+12*Math.log2(d.hz!/440)))
+    const heard=props.timingOnly?'起音':name(Math.round(69+12*Math.log2(d.hz!/440)))
     const timing='deltaMs' in result?' · '+(result.deltaMs>0?'+':'')+Math.round(result.deltaMs)+' ms':''
     feedback.value='听到 '+heard+' · '+labels[result.verdict]+
       (result.verdict==='wrongPitch'?(result.cents>0?'，偏高':'，偏低'):timing)
@@ -202,10 +202,12 @@ onUnmounted(()=>finish(''))
   </nav>
   <dialog ref="panel" class="glass follow" aria-label="跟练设置" @click.self="panel?.close()">
     <div class="row">
-      <h2>单音跟练</h2>
+      <h2>{{ timingOnly?'节奏跟练':'单音跟练' }}</h2>
       <button aria-label="关闭跟练面板" @click="panel?.close()">关闭</button>
     </div>
+    <b v-if="songTitle">{{ songTitle }}</b>
     <p>第 {{ from }}–{{ to }} 小节 · {{ bpm?bpm+' BPM':rate+'×' }} · 仅在本机分析，不录音</p>
+    <p v-if="timingOnly">按谱面每组音拨一次或扫一次。只判断起音早晚，音高和和弦清晰度请录音自检。</p>
     <p v-if="rhythm">用节拍跟练检查起音时机。重音、拨向和休止时的余音请录音自检。</p>
     <div v-if="status" role="status">
       <b>{{ status }}</b>
@@ -214,13 +216,13 @@ onUnmounted(()=>finish(''))
     <FollowReport v-if="report && !active" :run="report" @retry="emit('retry',$event);report=paused=undefined;status='已选中第 '+$event+' 小节';feedback='';panel?.close()"/>
     <fieldset v-show="!active" :disabled="active || !eligible">
       <div class="row">
-        <div class="switch">
+        <div v-if="!timingOnly" class="switch">
           <button :aria-pressed="mode==='wait'" @click="mode='wait'">弹对再走</button>
           <button :aria-pressed="mode==='tempo'" @click="mode='tempo'">节拍跟练</button>
         </div>
         <label>轮数<select v-model="rounds"><option v-for="n in [1,2,3,5]" :key="n" :value="n">{{ n }}</option></select></label>
       </div>
-      <template v-if="mode==='tempo'">
+      <template v-if="mode!=='wait'">
         <div class="row">
           <label v-if="!muted">耳机节拍器<input v-model="audible" type="checkbox"></label>
           <label>延迟<select v-model="route"><option value="">未校准</option>
@@ -231,7 +233,7 @@ onUnmounted(()=>finish(''))
       </template>
       <small v-else>每次拨弦只推进一音，休止、延音与和弦自动略过。只判断音高，无法识别实际用弦。</small>
     </fieldset>
-    <p v-if="!eligible">区间内没有可判定的单音，请调整小节或播放示范。</p>
+    <p v-if="!eligible">区间内没有可判定的{{ timingOnly?'起音':'单音' }}，请调整小节或播放示范。</p>
     <div class="row actions">
       <button v-if="paused" class="primary" @click="begin(true)">继续跟练</button>
       <button :class="{primary:!paused}" :disabled="!eligible" @click="begin()">{{ paused?'重新开始':'开启麦克风跟练' }}</button>

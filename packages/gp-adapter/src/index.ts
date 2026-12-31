@@ -1,7 +1,8 @@
-import { importer, type model } from '@coderline/alphatab/core'
+import { importer, model } from '@coderline/alphatab/core'
 import { PPQ, TempoMap, type GuitarString, type Note, type PracticeScore, type Target } from '@guitar/core'
 
-export const parserVersion = 'alphaTab 1.10.0 / gp5-1'
+export const parserVersion = 'alphaTab 1.10.0 / gp5-5'
+const pickingFingers=['P','I','M','A','C'] as const
 const invalid = '曲谱数据不完整或损坏，请检查原文件。'
 const limit = '曲谱过长，最多支持 5000 小节、100000 个事件。'
 
@@ -55,8 +56,13 @@ export function readGp5(bytes: Uint8Array) {
   }
 }
 
+// Some GP5 writers mark beats as empty even when they contain fretted notes.
+function skipBeat(b:model.Beat) {
+  return b.isEmpty && !b.notes.length
+}
+
 function duration(b:model.Beat, full:number) {
-  if (b.isFullBarRest) return full
+  if (b.isFullBarRest && !b.notes.length) return full
   const ratio = b.tupletNumerator > 0 ? b.tupletDenominator/b.tupletNumerator : 1
   return PPQ*4/b.duration * (2-2**(-b.dots)) * ratio
 }
@@ -77,7 +83,7 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
     if (!m.index) {
       let used=0
       for (const track of score.tracks) for (const v of track.staves[0]!.bars[0]!.voices) {
-        const ticks=v.beats.reduce((sum,b)=>sum+(b.isEmpty || b.graceType ? 0 : duration(b,full)),0)
+        const ticks=v.beats.reduce((sum,b)=>sum+(skipBeat(b) || b.graceType ? 0 : duration(b,full)),0)
         used=Math.max(used,Math.round(ticks))
       }
       if (used>0 && used<full) { length=used; notices.add('首小节未满，按弱起处理。') }
@@ -113,7 +119,7 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
     for (const v of staff.bars[source]!.voices) {
       let cursor=0
       for (const beat of v.beats) {
-        if (beat.isEmpty) continue
+        if (skipBeat(beat)) continue
         if (++count>100000) throw Error(limit)
         if (beat.graceType) { notices.add('装饰音已略过。'); continue }
         const at=start+Math.round(cursor)
@@ -146,7 +152,11 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
             n.isHammerPullOrigin || n.isHammerPullDestination || n.slideInType || n.slideOutType ||
             n.isHarmonic || n.isGhost || n.isDead || n.isTrill || n.vibrato || n.isLeftHandTapped
           if (complex) notices.add('复杂奏法仅作位置提示，示范简化为普通拨弦，死音静音。')
+          const finger=Number(n.leftHandFinger)
+          const pickingFinger=pickingFingers[Number(n.rightHandFinger)]
           notes.push({string,fret:n.fret,midi,tieIn:false,end:stop,
+            ...(pickingFinger && {pickingFinger}),
+            ...(n.fret>0 && (finger===1 || finger===2 || finger===3 || finger===4) && {finger}),
             ...(complex && {technique:n.isDead?'dead':'effect'})})
           until=Math.max(until,stop)
         }
@@ -157,6 +167,12 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
       const grade=!notes.length?'rest':notes.length===1 && !overlap && !notes[0]!.technique ? 'single':'display'
       if (grade==='display' && (notes.length>1 || overlap)) notices.add('和弦及重叠声部仅供示范。')
       const target:Target={id:id+'-'+targets.length,sourceBar,start:at,end:until,notes,grade}
+      const stroke=events.find(e=>e.beat.notes.length && (e.beat.brushType || e.beat.pickStroke))?.beat
+      if(stroke)target.direction=stroke.brushType
+        ? (stroke.brushType===model.BrushType.BrushUp || stroke.brushType===model.BrushType.ArpeggioUp?'up':'down')
+        : (stroke.pickStroke===model.PickStroke.Up?'up':'down')
+      const label=events.find(e=>e.beat.notes.length && e.beat.chord?.name.trim())?.beat.chord?.name.trim()
+      if(label)target.chordLabel=label
       targets.push(target)
       if (targets.length>100000) throw Error(limit)
       for (const note of notes) held.set(note.string,{note,target})

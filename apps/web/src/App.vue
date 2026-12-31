@@ -3,9 +3,14 @@ import { computed, ref, onUnmounted, watch, reactive } from 'vue'
 import { strings as standard, usePracticeSettings } from './preview'
 import { storeToRefs } from 'pinia'
 import FretHand from './FretHand.vue'
+import PickingHand from './PickingHand.vue'
+import {picking} from './picking'
 import { lessonScore } from './lesson'
 import { PPQ, SimulatedInput, frequencyHz, type GuitarString, type PracticeScore, type Attempt, type Verdict } from '@guitar/core'
 import FollowPanel from './library/FollowPanel.vue'
+import {chordPractice,songMode,songModes,type SongMode} from './library/songPractice'
+import {fingering,type Fingering} from './library/fingering'
+import ChordCoach from './library/ChordCoach.vue'
 import HandTab from './HandTab.vue'
 import { PracticeSession } from './session'
 import { centres, lessons, pitch, pluck, type Mode, type Stroke, type Step } from './exercise'
@@ -19,10 +24,15 @@ import {dictionary} from './drills/dictionary'
 import {params,read,remember,historyRows,clock,warning} from './journal'
 import {useRecorder} from './recordings'
 
-const props=defineProps<{song?:{score:PracticeScore,entry:{id:string,title:string,track:string}},storage?:string}>()
+const props=defineProps<{song?:{score:PracticeScore,entry:{id:string,title:string,track:string},linked:boolean},storage?:string}>()
 const emit=defineEmits<{library:[]}>()
 const requested=params.get('practice')??''
-const restored=historyRows.value.find(r=>r.id===params.get('resume') && r.song===props.song?.entry.id && (props.song || r.mode===requested))
+const restored=historyRows.value.find(r=>r.id===params.get('resume') && r.song===props.song?.entry.id && (props.song?props.song.linked:r.mode===requested))
+const focus=ref(songMode(props.song?.linked?params.get('focus')??restored?.mode:null))
+const origin=props.song?.linked?params.get('origin'):null
+const rhythmView=computed(()=>focus.value==='节奏练习')
+const chordView=computed(()=>focus.value==='和弦练习')
+const arrangement=computed(()=>chordPractice(props.song!.score))
 const mode=ref(props.song?'曲谱':byTitle.has(requested)||Object.hasOwn(lessons,requested)?requested:'空弦练习')
 const fallback:Recipe={name:'',pattern:restored?.pattern??read('pattern',defaultPattern),division:1,bpm:80}
 const recipe=restored?.recipe??(restored?.pattern?fallback:read('currentRecipe',fallback))
@@ -42,17 +52,27 @@ const nextDrill=computed(()=>{
 })
 const shortcuts:Mode[]=['和弦练习','指法示范','空弦练习']
 if(mode.value==='爬格子') shortcuts[1]='爬格子'
-const imported=computed(()=>mode.value==='曲谱')
-const steps = computed<Step[]>(() => mode.value==='曲谱'
-  ? props.song!.score.targets.map(t=>({name:'',grip:[],strokes:t.notes}))
+const imported=!!props.song
+const songScore=computed(()=>chordView.value?arrangement.value.playback:props.song!.score)
+const fingerings=computed(()=>{
+  const hands:Fingering[]=[]
+  if(chordView.value){
+    const {shapes}=arrangement.value
+    shapes.forEach((shape,i)=>hands.push(shape===shapes[i-1]?hands[i-1]!:fingering(shape.notes,hands.at(-1)?.grip)))
+  }
+  return hands
+})
+const steps = computed<Step[]>(() => imported
+  ? songScore.value.targets.map((t,i)=>({name:'',grip:fingerings.value[i]?.display??[],strokes:t.notes}))
   : drill.value?.steps??lessons[mode.value as Mode])
-const score=computed(()=>imported.value?props.song!.score:lessonScore(mode.value,steps.value,undefined,division.value))
+const score=computed(()=>imported?songScore.value:lessonScore(mode.value,steps.value,undefined,division.value))
 const following=ref(false)
 const follow=ref<InstanceType<typeof FollowPanel>>()
 const marks=reactive(new Map<string,Verdict>())
 let round=0
 const tick=ref(0), barIndex=ref(0)
 function followPosition(at:number,iteration:number){
+  cycle.value=iteration
   if(round!==iteration) marks.clear()
   round=iteration
   show(at)
@@ -69,7 +89,10 @@ function setFollowing(value:boolean){
     pause()
     preview.value=undefined
     marks.clear()
-  } else if(following.value && tick.value<score.value.bars.at(-1)!.end) session.transport.seek(tick.value)
+  } else if(following.value && tick.value<score.value.bars.at(-1)!.end){
+    session.transport.seek(tick.value)
+    hand.value?.settle()
+  }
   following.value=value
 }
 function openFollow(){
@@ -80,7 +103,7 @@ function openFollow(){
 }
 
 const beat = ref(0)
-const { mirror, labels, muted, xTab } = storeToRefs(usePracticeSettings())
+const { mirror, labels, muted, xTab, rightHand } = storeToRefs(usePracticeSettings())
 const harmony = computed(() => !!steps.value[0]?.name)
 const chords=computed(()=>[...new Set(steps.value.map(step=>step.name))].map(name=>dictionary.find(c=>c.name===name)!))
 const chordBar=ref<HTMLElement>()
@@ -92,15 +115,26 @@ watch(()=>steps.value[beat.value]?.name,name=>{
   }
 },{flush:'post'})
 const count=computed(()=>beatCount(beat.value,division.value))
-const showHand = computed(()=>!imported.value && steps.value.some(s=>s.grip.length))
-const pagedTab = computed(()=>imported.value || !!drill.value || (!harmony.value && steps.value.length!==8))
+const fingeringNow=computed(()=>fingerings.value[beat.value])
+const shapeNow=computed(()=>chordView.value?arrangement.value.shapes[beat.value]:undefined)
+const showHand = computed(()=>imported?chordView.value && !noChords.value && fingeringNow.value?.source!=='仅示弦品':steps.value.some(s=>s.grip.length))
+const pagedTab = computed(()=>imported || !!drill.value || (!harmony.value && steps.value.length!==8))
 const current = computed(() => steps.value[beat.value]!)
 const preview = ref<Stroke>()
+const strumPreview=ref<Stroke[]>()
+const pickingHand=ref<InstanceType<typeof PickingHand>>()
+const cycle=ref(0)
+const pickAction=computed(()=>{
+  const t=score.value.targets[beat.value]!
+  if(strumPreview.value)return picking({...t,direction:'down',notes:strumPreview.value.map(n=>({...n,midi:pitch(n),tieIn:false}))},true)
+  if(!preview.value)return picking(t,!imported)
+  return picking({...t,notes:[{string:preview.value.string,fret:preview.value.fret,midi:pitch(preview.value),tieIn:false}]},false,true)
+})
 const notes = computed(() => {
   if(preview.value) return [preview.value]
-  if(!imported.value) return current.value.strokes
+  if(!imported) return current.value.strokes
   const target=score.value.targets[beat.value]!
-  return target.notes.filter(n=>tick.value>=target.start && tick.value<(n.end??target.end))
+  return target.notes.filter(n=>n.technique!=='dead' && tick.value>=target.start && tick.value<(n.end??target.end))
 })
 const active = computed(() => notes.value[0])
 const midi = computed(() => active.value?pitch(active.value):0)
@@ -109,7 +143,7 @@ const strings=computed(()=>standard.map(s=>{
   const n=score.value.tuning[s.id-1]!
   return {id:s.id,name:names[n%12]!+(Math.floor(n/12)-1)}
 }))
-const fretBase=computed(()=>Math.max(4,...notes.value.map(n=>n.fret))-4)
+const fretBase=computed(()=>fingeringNow.value?.base??Math.max(4,...notes.value.map(n=>n.fret))-4)
 function marker(fret:number){
   const relative=fret-fretBase.value
   return (relative>0?contactX(relative)/2172*100:38.2)+'%'
@@ -126,6 +160,41 @@ const countdown = ref(0)
 const from = ref(1)
 const bars = computed(() => score.value.bars.length)
 const to = ref(bars.value)
+const chordIndices=computed(()=>{
+  if(!chordView.value)return []
+  const start=score.value.bars[from.value-1]!.start,end=score.value.bars[to.value-1]!.end
+  return score.value.targets.flatMap((t,i)=>t.chordLabel && t.start>=start && t.start<end?[i]:[])
+})
+const noChords=computed(()=>chordView.value && !chordIndices.value.length)
+const nextChord=computed(()=>chordIndices.value.find(i=>i>beat.value)??chordIndices.value[0])
+const shapeIndex=computed(()=>shapeNow.value?indexAt(score.value.targets,shapeNow.value.start):beat.value)
+function jumpChord(direction:number){
+  const indices=chordIndices.value
+  const pos=indices.findIndex(i=>i>=shapeIndex.value)
+  const next=direction>0?nextChord.value:indices.at(pos<0?-1:pos-1)
+  if(next!==undefined)select(next)
+}
+const slow=ref(false)
+function slowChange(){
+  const next=nextChord.value
+  if(slow.value)return pause()
+  if(next===undefined || next===shapeIndex.value || !hand.value)return
+  pause()
+  preview.value=undefined
+  slow.value=true
+  const start=performance.now()
+  const move=(now:number)=>{
+    const progress=(now-start)/1600
+    if(progress>=1){
+      slow.value=false
+      select(next)
+      return
+    }
+    hand.value?.approach(steps.value[next]!.grip,Math.max(0,progress))
+    frame=requestAnimationFrame(move)
+  }
+  frame=requestAnimationFrame(move)
+}
 const offset = computed(() => (from.value - 1) * perBar.value)
 const partial = computed(() => from.value !== 1 || to.value !== bars.value)
 const hand = ref<InstanceType<typeof FretHand>>()
@@ -137,8 +206,9 @@ const duration=computed(()=>{
   const map=session.transport.map
   return ((map.seconds(score.value.bars[to.value-1]!.end)-map.seconds(score.value.bars[from.value-1]!.start))*80/bpm.value).toFixed(2)
 })
-const speed=computed(()=>imported.value?bpm.value/80+'×':bpm.value+' BPM')
+const speed=computed(()=>imported?bpm.value/80+'×':bpm.value+' BPM')
 const player = session.player
+player.tapOnsets=rhythmView.value
 const interrupted = ref(false)
 const rhythmOnly = ref(false)
 watch([rhythmOnly,metronome],()=>{ player.rhythmOnly = rhythmOnly.value && metronome.value })
@@ -174,9 +244,11 @@ function indexAt(items:{start:number}[],at:number){
 }
 function show(at: number) {
   tick.value=at
-  if(imported.value){
+  if(imported){
     barIndex.value=indexAt(score.value.bars,at)
+    const previous=beat.value
     beat.value=indexAt(score.value.targets,at)
+    if(chordView.value && previous===beat.value && (playing.value || following.value))approachChord(at)
     return beat.value
   }
   const position = at/PPQ*division.value
@@ -185,8 +257,24 @@ function show(at: number) {
   tab.value?.move(position)
   return position
 }
+function approachChord(at:number){
+  const target=score.value.targets[beat.value]!
+  const end=score.value.bars[to.value-1]!.end
+  const next=target.end>=end?indexAt(score.value.targets,score.value.bars[from.value-1]!.start):beat.value+1
+  if(!steps.value[next] || steps.value[next]!.grip===current.value.grip || !hand.value)return
+  const map=session.transport.map
+  const seconds=(tick:number)=>(map.seconds(target.end)-map.seconds(tick))*80/bpm.value
+  const remaining=seconds(at)
+  if(remaining>.34)return
+  const dest=steps.value[next]!.grip
+  const duration=transitionSeconds(current.value.grip,dest,seconds(target.start))
+  if(remaining<duration)hand.value.approach(dest,1-remaining/duration)
+}
 function pause(nextGrip = current.value.grip) {
+  strumPreview.value=undefined
+  pickingHand.value?.stop()
   generation++
+  slow.value=false
   cancelAnimationFrame(frame)
   session.pause()
   playing.value = false
@@ -211,10 +299,22 @@ function setTempo(value: number) {
   session.transport.setRate(value/80)
   bpm.value = value
 }
-function changeMode(value: Mode|'曲谱') {
-  if(value===mode.value || locked.value)return
-  const reset=imported.value || value==='曲谱'
-  const a = reset?1:from.value, b = to.value, all = reset || !partial.value
+function changeFocus(value:SongMode){
+  if(!imported || value===focus.value || locked.value)return
+  pause()
+  const at=tick.value
+  saveVisit()
+  resetVisit()
+  focus.value=value
+  player.tapOnsets=rhythmView.value
+  session.load(score.value,bpm.value/80)
+  setLoop(from.value,to.value)
+  session.transport.seek(at)
+  show(at)
+}
+function changeMode(value: Mode) {
+  if(imported || value===mode.value || locked.value)return
+  const a = from.value, b = to.value, all = !partial.value
   pause()
   saveVisit()
   resetVisit()
@@ -239,9 +339,9 @@ function select(index: number) {
   void audition(current.value.strokes)
 }
 function pick(string: GuitarString) {
-  if(imported.value){
+  if(imported){
     pause()
-    preview.value=notes.value.find(n=>n.string===string)??{string,fret:0,midi:score.value.tuning[string-1]!+score.value.capo}
+    preview.value=(shapeNow.value?.notes??current.value.strokes).find(n=>n.string===string)??{string,fret:0,midi:score.value.tuning[string-1]!+score.value.capo}
     void audition([preview.value])
     return
   }
@@ -259,13 +359,21 @@ function pick(string: GuitarString) {
 function chooseChord(index: number) {
   const chord=chords.value[index]!
   locate(steps.value.findIndex(s=>s.name===chord.name))
-  void audition(Array.from({length:chord.bass},(_,i)=>pluck(chord.grip,(chord.bass-i) as GuitarString)))
+  strumPreview.value=Array.from({length:chord.bass},(_,i)=>pluck(chord.grip,(chord.bass-i) as GuitarString))
+  void audition(strumPreview.value)
 }
 
-async function audition(strokes: Stroke[]) {
+function replayPick(){
+  const strum=strumPreview.value
+  pause()
+  strumPreview.value=strum
+  void audition(strum??(preview.value?[preview.value]:current.value.strokes),true)
+}
+async function audition(strokes: Stroke[],slowPick=false) {
+  pickingHand.value?.strike(slowPick)
   if (muted.value) return
   try {
-    await player.audition(strokes.filter(n=>!('technique' in n && n.technique==='dead')))
+    await player.audition(strokes.filter(n=>!('technique' in n && n.technique==='dead')),pickAction.value.direction??null,slowPick)
     error.value = ''
   } catch { error.value = '试听不可用' }
 }
@@ -284,8 +392,9 @@ function draw() {
     lastFrame = time
   }
   countdown.value = session.transport.remaining(now)
+  cycle.value=snap.iteration
   const position = show(snap.tick)
-  if(imported.value){frame=requestAnimationFrame(draw);return}
+  if(imported){frame=requestAnimationFrame(draw);return}
   const i = beat.value
   const remaining = (1-position+i)*session.transport.period(Math.floor(i/division.value))/division.value
   const approach = transitions.value[i]!
@@ -296,14 +405,17 @@ function draw() {
 }
 async function toggle() {
   if (playing.value) return pause()
+  if (slow.value)pause()
+  if(noChords.value)return
+  strumPreview.value=undefined
   preview.value = undefined
   interrupted.value = false
   const token = ++generation
   playing.value = true
   try {
     player.volume(muted.value)
-    player.metronome(imported.value?0:level.value)
-    await session.play(!imported.value && leadIn.value)
+    player.metronome(imported?0:level.value)
+    await session.play(!imported && leadIn.value)
     if (token !== generation) return
     error.value = ''
     lastFrame = 0
@@ -315,6 +427,7 @@ async function toggle() {
   }
 }
 function interrupt() {
+  if(slow.value)pause()
   if (!playing.value) { player.cancel(false); return }
   pause()
   session.transport.interrupt()
@@ -335,15 +448,16 @@ function keyboard(e: KeyboardEvent) {
 }
 function jump(delta:number){
   const i=(barIndex.value+delta+bars.value)%bars.value
-  if(!imported.value) return select(i*perBar.value)
+  if(!imported) return select(i*perBar.value)
   pause()
   preview.value=undefined
   const start=score.value.bars[i]!.start
   session.transport.seek(start)
   show(start)
 }
-const title=computed(()=>imported.value?props.song!.entry.title:drill.value?.title??mode.value)
-const {recording,waiting,message,start,stop}=useRecorder(()=>title.value)
+const title=computed(()=>imported?props.song!.entry.title:drill.value?.title??mode.value)
+const visitTitle=computed(()=>props.song?title.value+' · '+focus.value+' · '+props.song.entry.track:title.value)
+const {recording,waiting,message,start,stop}=useRecorder(()=>visitTitle.value)
 const canFullscreen=document.fullscreenEnabled
 const fullscreen=ref(false)
 function syncFullscreen(){fullscreen.value=!!document.fullscreenElement}
@@ -366,7 +480,7 @@ watch(locked,active=>{
 const seconds=ref(0),hits=ref(0),judged=ref(0)
 let id=crypto.randomUUID()
 function saveVisit(){
-  remember({id,title:title.value,mode:mode.value,song:imported.value?props.song?.entry.id:undefined,
+  remember({id,title:visitTitle.value,mode:imported?focus.value:mode.value,song:props.song?.entry.id,
     at:Date.now(),seconds:seconds.value,bar:barIndex.value+1,bpm:bpm.value,from:from.value,to:to.value,
     hits:hits.value,judged:judged.value,recipe:mode.value==='自定义训练'?recipe:undefined})
 }
@@ -388,10 +502,11 @@ const timer=window.setInterval(()=>{
   seconds.value++
   if(seconds.value%5===0)saveVisit()
 },1000)
-function leave(){
+function leave(toOrigin=false){
   if(locked.value)return
   saveVisit()
   if(props.song){
+    if(toOrigin && origin)return location.assign(origin==='center'?'?center':'./')
     if(fullscreen.value)void toggleFullscreen()
     emit('library')
   }
@@ -418,7 +533,7 @@ onUnmounted(() => {
 <template>
   <main class="studio">
     <div class="workbar" v-if="!following">
-      <button :disabled="locked" @click="leave">‹ {{ song?'曲库':drill||params.has('center')?'练习中心':'首页' }}</button>
+      <button :disabled="locked" @click="leave(true)">‹ {{ song?(origin==='center'?'练习中心':origin==='home'?'首页':'曲库'):drill||params.has('center')?'练习中心':'首页' }}</button>
       <span>{{ clock(seconds) }}</span>
       <button :disabled="waiting" @click="recording?stop():start()" :class="{live:recording}">● {{ recording?'停止录音':'录音' }}</button>
       <button popovertarget="summary" @click="saveVisit">练习报告</button>
@@ -428,11 +543,11 @@ onUnmounted(() => {
     </div>
     <button v-if="warning||message" class="notice glass" @click="warning=message=''">{{ warning || message }} ×</button>
     <aside id="summary" popover class="glass">
-      <b>{{ title }}</b><p>{{ clock(seconds) }} · 第 {{ barIndex+1 }} 小节</p>
-      <p>{{ judged?'跟练命中 '+hits+' / '+judged:'暂无单音跟练评分' }}</p>
+      <b>{{ visitTitle }}</b><p>{{ clock(seconds) }} · 第 {{ barIndex+1 }} 小节</p>
+      <p>{{ judged?'跟练命中 '+hits+' / '+judged:'暂无跟练评分' }}</p>
       <a v-if="!locked" href="?records">查看练习记录 ›</a>
     </aside>
-    <header :inert="following">
+    <header :inert="following" :class="{songHeader:imported}">
       <div class="logo">
         <svg viewBox="0 0 44 48" aria-hidden="true">
           <path fill="currentColor" d="M1 13C1 -3 43 -3 43 13Q43 29 26 45Q22 49 18 45Q1 29 1 13"/>
@@ -489,7 +604,7 @@ onUnmounted(() => {
       <button class="glass rewind" aria-label="回到起点" @click="home">
         <svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 9 12l10 7z"/></svg>
       </button>
-      <button class="glass play" :aria-label="playing ? '暂停示范' : '循环示范'" @click="toggle">
+      <button class="glass play" :disabled="noChords" :aria-label="playing ? '暂停示范' : '循环示范'" @click="toggle">
         <svg viewBox="0 0 24 24"><path :d="playing ? 'M6 4h4v16H6z M14 4h4v16h-4z' : 'M6 3L21 12 6 21Z'"/></svg>
         <span v-if="metronome && !imported" class="pulses" aria-hidden="true">
           <i v-for="n in 4" :key="n" :class="{ lit: playing && n === (countdown ? 5-countdown : Math.floor(beat/division)%4+1) }"/>
@@ -499,13 +614,21 @@ onUnmounted(() => {
         <button v-if="drill" class="mode" popovertarget="guide" @click="playing && pause()">练法与自检</button>
         <button v-if="drill" class="mode" @click="jump(-1)">上一节</button>
         <button v-if="drill" class="mode" @click="jump(1)">下一节</button>
-        <button v-for="key in drill?[]:shortcuts" :disabled="locked" :key="key" class="mode" :aria-current="mode===key || undefined"
+        <button v-for="key in drill||song?[]:shortcuts" :disabled="locked" :key="key" class="mode" :aria-current="mode===key || undefined"
           @click="changeMode(key)">{{ key }}</button>
-        <button v-if="song" :disabled="locked" class="mode" :aria-current="imported || undefined" @click="changeMode('曲谱')">曲谱</button>
-        <button v-if="!harmony" :disabled="locked" class="mode train" @click="openFollow">跟练</button>
+        <button v-for="key in song?songModes:[]" :key="key" :disabled="locked" class="mode" :aria-current="focus===key || undefined" @click="changeFocus(key)">{{ key }}</button>
+        <button v-if="!harmony" :disabled="locked||noChords" class="mode train" @click="openFollow">跟练</button>
       </div>
       <output class="glass" :role="following?'presentation':'status'">
-        <template v-if="drill && !preview">
+        <template v-if="shapeNow && !preview">
+          <span class="song-shape">{{ shapeNow.chordLabel || '休' }}</span>
+          <div>{{ arrangement.inferred.has(shapeNow.id)?'推断手型':active?'同时拨弦':noChords?'暂无手型':'等待换弦' }}<strong>第 {{ barIndex+1 }} 小节</strong></div>
+        </template>
+        <template v-else-if="rhythmView && !preview">
+          <span>{{ score.bars[barIndex]!.num }}/{{ score.bars[barIndex]!.den }}</span>
+          <div>跟拍<strong>第 {{ Math.floor((tick-score.bars[barIndex]!.start)*score.bars[barIndex]!.den/(PPQ*4))+1 }} 拍</strong></div>
+        </template>
+        <template v-else-if="drill && !preview">
           <span>{{ current.name || (active?selectedName:'休') }}</span>
           <div>{{ active && !harmony?active.string+' 弦 · '+active.fret+' 品':'第 '+(barIndex+1)+' 小节' }}<strong>{{ current.accent?'› ':'' }}{{ current.cue }}</strong></div>
         </template>
@@ -517,7 +640,7 @@ onUnmounted(() => {
           <span>{{ selectedName }}</span>
           <div>{{ active.string }} 弦 · {{ active.fret }} 品<strong>{{ frequencyHz(midi).toFixed(2) }} Hz</strong></div>
         </template>
-        <template v-else><span>休</span>第 {{ barIndex+1 }} 小节</template>
+        <template v-else><span>{{ imported && pickAction.contacts.length?'闷':'休' }}</span>第 {{ barIndex+1 }} 小节</template>
       </output>
       <button class="glass settings" popovertarget="options" aria-label="显示设置">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -527,12 +650,13 @@ onUnmounted(() => {
       <aside id="options" popover class="glass">
         <label>静音<input v-model="muted" type="checkbox" @change="player.volume(muted)"></label>
         <label>显示弦名<input v-model="labels" type="checkbox"></label>
-        <label for="x-tab">显示 X 号谱<input id="x-tab" v-model="xTab" type="checkbox"></label>
+        <label>右手拨弦示范<input v-model="rightHand" type="checkbox"></label>
+        <label v-if="!rhythmView" for="x-tab">显示 X 号谱<input id="x-tab" v-model="xTab" type="checkbox"></label>
         <label>左手镜像<input v-model="mirror" type="checkbox"></label>
         <template v-if="!locked">
-          <button v-if="song" class="audio-link" @click="leave">返回曲库</button>
+          <button v-if="song" class="audio-link" @click="leave()">返回曲库</button>
           <a v-else class="audio-link" href="?library">本地曲库 · 导入 GP5 →</a>
-          <button v-if="!harmony" class="audio-link" @click="openFollow">单音跟练 · 弹对再走 →</button>
+          <button v-if="!harmony" :disabled="noChords" class="audio-link" @click="openFollow">{{ rhythmView||chordView?'节奏跟练':'单音跟练 · 弹对再走' }} →</button>
           <a class="audio-link" href="?audio">音频诊断与校准 →</a>
         </template>
         <small v-else>录音保存后可切换练习</small>
@@ -549,19 +673,25 @@ onUnmounted(() => {
       <p>{{ harmony?'和弦请录音回听，自行检查每根弦的发音。':'跟练可判断单音音高和节奏，指法、力度与拨向请自行检查。' }}</p>
       <label v-if="byTitle.has(mode)">已通过自检<input type="checkbox" :checked="passed.includes(mode)" @change="togglePassed(mode)"></label>
       <a v-if="nextDrill && !locked" class="audio-link" :href="drillLink(nextDrill,params)">下一项 · {{ nextDrill.title }} ›</a>
-      <button v-else-if="!locked" class="audio-link" @click="leave">{{ byTitle.has(mode)?'返回练习中心':'返回编排' }}</button>
+      <button v-else-if="!locked" class="audio-link" @click="leave()">{{ byTitle.has(mode)?'返回练习中心':'返回编排' }}</button>
       <button class="audio-link" popovertarget="guide" popovertargetaction="hide">回到练习</button>
     </aside>
-    <div class="stage" :inert="following" :class="{ demo: showHand || imported, openNote:showHand && !active?.fret && !harmony }">
+    <div class="stage" :inert="following" :class="{ demo: showHand || imported, openNote:!imported && showHand && !active?.fret && !harmony, dual:rightHand && !noChords, reflected:mirror }">
       <small class="position-note glass" v-if="pagedTab">
+        <template v-if="noChords">区间内没有可练手型，请换小节或轨道</template>
+        <template v-else>
         第 {{ barIndex+1 }} 小节<template v-if="drill"> · {{ count }} 拍</template><template v-if="score.capo"> · 夹 {{ score.capo }} 品</template>
         <template v-if="fretBase"> · 第 {{ fretBase+1 }} 品起</template>
+        <template v-if="rhythmView"> · 按 × 跟拍</template>
+        <template v-if="chordView"> · {{ chordIndices.length }} 组手型</template>
+        </template>
       </small>
+      <div class="neck">
       <div class="guitar" :class="{ mirror }">
-        <FretHand v-if="showHand" ref="hand" v-show="!preview || harmony" :grip="current.grip" :mirror="mirror" />
+        <FretHand v-if="showHand" ref="hand" v-show="!preview || harmony || chordView" :grip="current.grip" :mirror="mirror" :base="imported?fretBase:0" />
         <img src="./assets/acoustic.png" alt="六弦木吉他指板" draggable="false">
         <template v-if="imported">
-          <span v-for="n in notes" :key="n.string" class="spot"
+          <span v-for="n in showHand?notes.filter(n=>!n.fret):notes" :key="n.string" class="spot"
             :style="{left:marker(n.fret),top:centres[n.string-1]!/724*100+'%'}">{{ n.fret }}</span>
         </template>
         <button v-for="s in strings" :key="s.id" class="string"
@@ -571,23 +701,34 @@ onUnmounted(() => {
           <span v-if="labels">{{ s.name }}</span>
         </button>
       </div>
+      </div>
+      <PickingHand v-if="rightHand && !noChords" ref="pickingHand" :action="pickAction" :mirror="mirror"
+        :cycle="cycle" :running="(playing && !countdown) || following" @replay="replayPick"/>
     </div>
+    <ChordCoach v-if="fingeringNow && shapeNow && nextChord!==undefined" :hand="fingeringNow" :target="shapeNow"
+      :next="fingerings[nextChord]!" :next-target="arrangement.shapes[nextChord]!" :slow="slow" :following="following"
+      @slow="slowChange"/>
     <HandTab ref="tab" :inert="following" :begin="playing ? offset : 0" :end="playing ? to*perBar : steps.length"
-      :score="score" :x-tab="xTab" :division="division" :bar-index="barIndex" :imported="imported" :paged="pagedTab" :tick="tick" :marks="following?marks:null"
+      :score="score" :x-tab="rhythmView || xTab" :division="division" :bar-index="barIndex" :imported="imported" :paged="pagedTab" :tick="tick" :marks="following?marks:null"
       :steps="steps" :beat="beat" :a="from" :b="to" @drag-start="pause()" @range="setLoop" @select="select" />
-    <FollowPanel v-if="!harmony" :key="score.id" ref="follow" :score="score" :from="from" :to="to" :rate="bpm/80"
+    <FollowPanel v-if="!harmony" :key="score.id+focus" ref="follow" :score="score" :from="from" :to="to" :rate="bpm/80"
+      :timing-only="rhythmView||chordView" :song-title="song?visitTitle:undefined"
       :muted="muted" :rhythm="drill?.group==='节奏训练'" :bpm="drill?bpm:undefined" @active="setFollowing" @position="followPosition" @judged="mark" @retry="setLoop($event,$event)"/>
     <nav v-if="!following && imported" class="glass song-controls" aria-label="曲谱控制">
-      <button :disabled="locked" @click="leave">‹ 返回曲库</button>
-      <button @click="jump(-1)">上一节</button>
+      <button :disabled="locked" @click="leave()">‹ 返回曲库</button>
+      <button v-if="chordView" :disabled="noChords" @click="jumpChord(-1)">上一组</button>
+      <button v-else @click="jump(-1)">上一节</button>
       <b>第 {{ barIndex+1 }} / {{ bars }} 节</b>
-      <button @click="jump(1)">下一节</button>
+      <button v-if="chordView" :disabled="noChords" @click="jumpChord(1)">下一组</button>
+      <button v-else @click="jump(1)">下一节</button>
       <button popovertarget="details">曲谱信息{{ score.warnings.length?' · '+score.warnings.length:'' }}</button>
     </nav>
     <aside v-if="imported" popover id="details" class="glass">
       <b>{{ song?.entry.title }}</b><p>{{ song?.entry.track }} · {{ bars }} 小节 · 变调夹 {{ score.capo }} 品</p>
       <p>原谱第 {{ score.bars[barIndex]!.sourceBar }} 小节 · 第 {{ score.bars[barIndex]!.pass }} 次</p>
-      <p>指板数字为相对变调夹的品位，未指定指法。</p>
+      <p v-if="chordView">指板上的彩色数字 1–4 依次代表食指、中指、无名指、小指，0 为空弦。六线谱数字是相对变调夹的品位。建议指法可以按自己的手型调整。</p>
+      <p v-else>指板数字为相对变调夹的品位。</p>
+      <p v-if="chordView">原谱同时拨响的音保留为一组。同一小节内分解拨出的音会尝试合并为手型，标为「推断手型」。优先显示原谱和弦名，其余按实际音高推算，仅供参考。</p>
       <p v-for="w in score.warnings" :key="w">{{ w }}</p>
       <button popovertarget="details" popovertargetaction="hide">完成</button>
     </aside>

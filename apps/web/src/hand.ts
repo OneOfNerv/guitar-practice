@@ -51,7 +51,7 @@ export function createHand(canvas: HTMLCanvasElement) {
     palm.position.set(centre, -178-roll*14, -118)
     palm.rotation.z = roll*.09
     fingers.forEach(({ radius, tip, base, shaft, path }, i) => {
-      const { press, x, y, lift } = pads[i]!
+      const { press, x, y, lift, barre } = pads[i]!
       const spread = i - 1.5
       const anchor = centre + spread * 108
       const [root, knuckle, middle, distal, pad] = path.points as [Vector3,Vector3,Vector3,Vector3,Vector3]
@@ -72,6 +72,13 @@ export function createHand(canvas: HTMLCanvasElement) {
       bend.addScaledVector(axis,-axis.dot(bend)).normalize()
       middle.copy(knuckle).addScaledVector(axis,along)
         .addScaledVector(bend,Math.sqrt(Math.max(0,upper**2-along**2)))
+      // Straighten the pressing surface over the strings covered by a barre.
+      if(barre){
+        const amount=Math.min(1,barre/96)
+        distal.lerp(point.set(x,-y+Math.min(100,barre),pad.z),amount)
+        middle.lerp(point.set(x,-y+Math.max(130,barre),pad.z+3),amount)
+        knuckle.lerp(point.set(x,-y+Math.max(200,barre+60),pad.z+15),amount)
+      }
 
       // Reuse the mesh and transport the ring normal along the curved finger.
       const geometry = shaft.geometry

@@ -6,6 +6,7 @@ export interface Note {
   fret: number                 // 相对变调夹，0 为空弦
   midi: number
   finger?: Finger
+  pickingFinger?: 'P'|'I'|'M'|'A'|'C'
   tieIn: boolean
   technique?: string
   end?: Tick                 // 独立声部的延音终点
@@ -17,6 +18,7 @@ export interface Target {
   end: Tick
   notes: Note[]
   chordLabel?: string
+  direction?: 'up'|'down'
   accent?: boolean
   grade: 'single' | 'display' | 'rest'
 }

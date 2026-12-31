@@ -21,7 +21,7 @@ type Slot = {
   result?:Attempt
 }
 export interface Plan {
-  mode:'tempo'|'wait'
+  mode:'tempo'|'wait'|'rhythm'
   from:number
   to:number
   rate:number
@@ -32,6 +32,11 @@ export interface Plan {
 }
 const epsilon=1e-8
 const lookback=.25 // Detector accepts pitch up to 250 ms after onset.
+
+export function followTarget(t:Target,mode:Plan['mode']){
+  if(mode==='rhythm')return t.grade!=='rest' && t.notes.some(n=>!n.tieIn && n.technique!=='dead')
+  return t.grade==='single' && t.notes.length===1 && !t.notes[0]!.tieIn && !t.notes[0]!.technique
+}
 
 // Finite practice transport. All times refer to the capture AudioContext.
 export class FollowTransport {
@@ -73,9 +78,8 @@ export class FollowTransport {
     this.start=this.resumeAt-(next?next.iteration*this.span+at(tick):0)
     this.entered=this.resumeAt
     this.end=this.start+rounds*this.span
-    const notes=score.targets.filter(t=>t.start>=first.start && t.start<last.end && t.grade==='single' &&
-      t.notes.length===1 && !t.notes[0]!.tieIn && !t.notes[0]!.technique)
-    if(!notes.length) throw Error('所选区间没有可判定的单音')
+    const notes=score.targets.filter(t=>t.start>=first.start && t.start<last.end && followTarget(t,mode))
+    if(!notes.length) throw Error(mode==='rhythm'?'所选区间没有可跟练的起音':'所选区间没有可判定的单音')
     for(let i=this.count;i>0;i--) this.clicks.push({time:this.resumeAt-i*this.period,accent:i===this.count})
     for(let iteration=0;iteration<rounds;iteration++){
       const base=this.start+iteration*this.span
@@ -85,7 +89,7 @@ export class FollowTransport {
         this.slots.push({target,iteration,bar,time:base+at(target.start),left:.18,right:.18,
           weak:false,gap:false,attempts:0})
       }
-      if(mode==='tempo') for(let i=from-1;i<to;i++){
+      if(mode!=='wait') for(let i=from-1;i<to;i++){
         const b=score.bars[i]!
         for(let j=0;j<b.num;j++){
           const tick=b.start+j*PPQ*4/b.den
@@ -99,7 +103,7 @@ export class FollowTransport {
       const a=this.slots[i-1]!, b=this.slots[i]!
       const interval=b.time-a.time
       a.right=b.left=Math.min(.18,interval/2)
-      if(interval<.068 && mode==='tempo') fast=true
+      if(interval<.068 && mode!=='wait') fast=true
     }
     this.tooFast=fast
     if(previous && next){
@@ -161,9 +165,9 @@ export class FollowTransport {
     const time=mode==='wait'?raw:raw-offsetMs/1000
     if(mode==='wait' ? raw<this.entered || d.onsetFrame<=this.lastOnset : time<=this.watermark) return
     const slot=mode==='wait'?this.current:this.locate(time)
-    const reliable=!d.gap && d.hz!==null && d.hz>0 && Number.isFinite(d.hz) && d.confidence>=.8
+    const reliable=!d.gap && (mode==='rhythm' || (d.hz!==null && d.hz>0 && Number.isFinite(d.hz) && d.confidence>=.8))
     if(!reliable){
-      if(slot) {slot.weak=true; if(d.gap && mode==='tempo') slot.gap=true}
+      if(slot) {slot.weak=true; if(d.gap && mode!=='wait') slot.gap=true}
       return
     }
     this.consumed.add(d.onsetFrame)
@@ -173,15 +177,20 @@ export class FollowTransport {
       return
     }
     if(slot.gap) return
+    slot.attempts++
+    const deltaMs=1000*(time-slot.time)
+    const timing=Math.abs(deltaMs)<=80+epsilon?'hit':deltaMs<0?'early':'late'
+    if(mode==='rhythm'){
+      this.finish(slot,timing,time,{deltaMs})
+      return {verdict:timing,deltaMs} as const
+    }
     const cents=1200*Math.log2(d.hz!/frequencyHz(slot.target.notes[0]!.midi))
     const correct=Math.abs(cents)<=50+epsilon
-    slot.attempts++
     if(mode==='wait'){
       if(correct) this.finish(slot,'hit',time,{cents})
       return {cents,verdict:correct?'hit':'wrongPitch'} as const
     }
-    const deltaMs=1000*(time-slot.time)
-    const verdict=!correct?'wrongPitch':Math.abs(deltaMs)<=80+epsilon?'hit':deltaMs<0?'early':'late'
+    const verdict=!correct?'wrongPitch':timing
     this.finish(slot,verdict,time,{cents,deltaMs})
     return {verdict,cents,deltaMs} as const
   }
@@ -205,13 +214,13 @@ export class FollowTransport {
     }
   }
   pause(now:number){
-    if(this.plan.mode==='tempo') this.stop(now)
+    if(this.plan.mode!=='wait') this.stop(now)
     else this.carriedMs+=Math.max(0,1000*(now-this.entered))
   }
   stop(now:number,failure=false){
     while(this.current){
       const s=this.current
-      if(this.plan.mode==='tempo' && s.time-s.left>now) break
+      if(this.plan.mode!=='wait' && s.time-s.left>now) break
       this.finish(s,failure?'uncertain':'skipped',now)
       s.result!.interrupted=true
       if(this.plan.mode==='wait') break

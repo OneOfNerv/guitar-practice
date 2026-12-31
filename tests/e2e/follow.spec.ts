@@ -137,6 +137,25 @@ test('tempo mode drains two rounds, shows misses for silence and supports retry'
   await expect(page.locator('.group')).toHaveCount(3)
   await page.screenshot({path:info.outputPath('report.png'),fullPage:true})
 })
+test('song rhythm scores a chord onset once without grading the pitch',async({page})=>{
+  await virtualMic(page,true)
+  await page.goto('/?library')
+  await page.locator('input[type=file]').setInputFiles('packages/gp-adapter/tests/study.gp5')
+  await page.getByText('保存并练习').click()
+  await page.getByLabel('速度与循环').click()
+  await page.getByLabel('结束小节').selectOption('2')
+  await page.getByLabel('起始小节').selectOption('2')
+  await page.keyboard.press('Escape')
+  await page.getByText('节奏练习',{exact:true}).click()
+  await page.getByRole('button',{name:'跟练',exact:true}).click()
+  await page.getByLabel('耳机节拍器').check()
+  await page.getByRole('combobox',{name:'延迟'}).selectOption({index:1})
+  await page.getByText('开启麦克风跟练').click()
+  await expect(page.locator('article')).toContainText('准时 1',{timeout:12000})
+  await expect(page.locator('article')).not.toContainText('音高达标率')
+  await expect(page.locator('article')).toContainText('额外拨弦 3 次')
+})
+
 test('GP5 display-only bar disables scoring and denial preserves preview',async({page})=>{
   await page.addInitScript(()=>{
     navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('denied','NotAllowedError')}

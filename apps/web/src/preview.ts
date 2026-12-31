@@ -6,5 +6,5 @@ export const strings = [
 ] as const
 
 export const usePracticeSettings = defineStore('practiceSettings', {
-  state: () => ({ labels: true, mirror: false, muted: false, xTab: false }),
+  state: () => ({ labels: true, mirror: false, muted: false, xTab: false, rightHand:true }),
 })

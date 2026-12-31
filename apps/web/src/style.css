@@ -49,6 +49,14 @@ aside.glass { inset: max(96px,12svh) var(--side) auto auto; margin: 0; width: 21
 label { height: 46px; justify-content: space-between; cursor: pointer }
 input { width: 20px; height: 20px; accent-color: var(--blue) }
 .stage { position: relative; height: clamp(265px,44svh,520px); margin: 0 calc(-1 * var(--side)) }
+.stage .neck{position:absolute;inset:0}
+.stage.dual .neck{width:67%;overflow:hidden}
+.stage.dual.reflected .neck{left:auto}
+.stage.dual.reflected .position-note{left:auto;right:var(--side)}
+@media(max-width:720px),(max-height:560px){
+  .stage.dual .neck{width:64%}
+  .stage.dual .position-note{font-size:10px;padding:3px 6px;max-width:60%}
+}
 .guitar { position: absolute; left: 1.6%; top: 50%; width: 99%; height: 95%; transform: translateY(-50%) }
 .guitar.mirror { transform: translateY(-50%) scaleX(-1) }
 .guitar img { width: 100%; height: 100%; filter: drop-shadow(0 14px 10px #29160142); user-select: none }
@@ -266,6 +274,14 @@ aside#practice {
 .title { min-width:0 }
 .title h1,.title .tempo { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .mode.train { color:#005bbd; font-weight:700 }
+.song-shape { max-width:14vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.songHeader .mode,.songHeader output { white-space:nowrap }
+.songHeader .title { flex:1 0 0 }
+@media(max-width:490px) and (orientation:portrait){
+  .songHeader .title h1 { font-size:15px }
+  .songHeader output span { font-size:15px }
+  .songHeader .title .tempo { display:block; text-align:left }
+}
 .position-note { position:absolute; top:5%; left:var(--side); padding:5px 12px; font-size:12px; color:#24466a; z-index:1; pointer-events:none }
 .spot { position:absolute; translate:-50% -50%; z-index:2; pointer-events:none; background:#0674e6; color:white; border:2px solid white; border-radius:50%; width:clamp(18px,2vw,30px); aspect-ratio:1; display:grid; place-items:center; font-weight:700; font-size:clamp(11px,1.15vw,16px) }
 nav.song-controls { display:flex; flex-wrap:nowrap; justify-content:space-between; color:#15528a }
@@ -305,14 +321,18 @@ aside#details { width:min(350px,92vw); overflow-wrap:anywhere; max-height:78svh;
 .studio #summary { width:min(300px,92vw); overflow-wrap:anywhere; padding:20px }
 .studio #summary a { text-decoration:none; color:#0059bd }
 .studio .stage { height:clamp(200px,calc(49svh - 90px),488px) }
+.studio:has(.coach) .stage {height:clamp(164px,calc(49svh - 160px),432px)}
 @media(max-width:790px) {
   .studio .stage { height:clamp(156px,calc(45svh - 120px),320px) }
+  .studio:has(.coach) .stage {height:clamp(140px,calc(45svh - 185px),290px)}
   .workbar { font-size:12px; gap:6px }
   .workbar button { min-height:36px; padding:0 10px }
 }
 @media(max-width:490px) and (max-height:760px) {
   .studio { padding-block:5px }
   .studio .stage { height:max(100px,calc(74svh - 330px)) }
+  .studio:has(.coach) .stage {height:max(110px,calc(74svh - 405px))}
+  .studio:has(.coach) .paper {height:clamp(116px,calc(33svh - 65px),170px)}
   .studio nav { margin-top:8px }
   .studio .workbar { margin-bottom:5px }
 }
@@ -321,6 +341,9 @@ aside#details { width:min(350px,92vw); overflow-wrap:anywhere; max-height:78svh;
   .workbar { margin-bottom:2px; font-size:12px }
   .workbar button { min-height:28px; padding:0 12px }
   .studio .stage { height:calc(64svh - 148px); overflow:hidden }
+  .studio:has(.coach) .stage {height:max(88px,calc(64svh - 184px))}
+  .studio:has(.coach) .paper {height:max(96px,calc(36svh - 26px))}
+  .studio:has(.coach) .string span {font-size:8px;line-height:1;padding-block:0}
   .studio .stage .guitar { height:135% }
 }
 @media(max-width:370px) and (orientation:portrait) {
@@ -328,6 +351,15 @@ aside#details { width:min(350px,92vw); overflow-wrap:anywhere; max-height:78svh;
   .workbar button.expand { width:34px }
 }
 @media(max-width:370px) and (max-height:660px) and (orientation:portrait) {
+  .studio:has(.coach) .songHeader output {order:0;min-height:36px;margin:0}
+  .studio:has(.coach) .songHeader output strong {display:block;margin:0}
+  .studio:has(.coach) .songHeader :is(.rewind,.play,.settings) {width:36px;height:36px}
+  .studio:has(.coach) .string span {font-size:8px;line-height:1;padding-block:0}
+  .studio:has(.coach) .position-note {font-size:10px;padding:2px 6px}
+  .studio:has(.coach) .paper .shape {top:-22px;font-size:12px}
+  .studio:has(.coach) .paper .staff {margin-bottom:0}
+  .studio:has(.coach) .paper .track small {top:calc(100% + 11px);font-size:12px}
+  .studio:has(.coach) .paper .track span {width:13px;height:13px}
   main.studio .paper { height:146px }
   .studio nav { padding:4px }
   .studio .paper .digit { top:calc(100% + 23px) }

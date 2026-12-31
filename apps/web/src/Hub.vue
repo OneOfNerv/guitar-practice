@@ -5,6 +5,7 @@ import {params,prefs,historyRows,resume,stamp,clock,warning} from './journal'
 import Glyph from './Glyph.vue'
 import './hub.css'
 const Center=defineAsyncComponent(()=>import('./drills/Center.vue'))
+const SongCourses=defineAsyncComponent(()=>import('./library/SongCourses.vue'))
 const Library=defineAsyncComponent(()=>import('./library/Library.vue'))
 const Tools=defineAsyncComponent(()=>import('./Tools.vue'))
 const Records=defineAsyncComponent(()=>import('./Records.vue'))
@@ -45,7 +46,11 @@ const practice=(mode:string)=>'?practice='+encodeURIComponent(mode)
     <div v-if="!active" class="sectionHead"><h1>{{ page[1] }}</h1><a href="?records"><Glyph name="time"/>今日已练 {{ clock(today) }}</a></div>
     <p role="alert" v-if="warning && !active">{{ warning }}</p>
     <Library v-if="page[0]==='library'" @active="active=$event"/>
-    <Center v-else-if="page[0]==='center'"/>
+    <template v-else-if="page[0]==='center'">
+      <SongCourses v-if="!params.get('center')"/>
+      <div class="sectionHead"><h2>基础技巧练习</h2><a v-if="params.get('center')" href="?center">曲目练习 ›</a></div>
+      <Center/>
+    </template>
     <Records v-else-if="page[0]==='records'"/>
     <Tools v-else-if="page[0]==='tools'"/>
     <div v-else-if="page[0]==='settings'" class="panel">
@@ -66,7 +71,8 @@ const practice=(mode:string)=>'?practice='+encodeURIComponent(mode)
           <a class="primary" :href="last?resume(last):practice('和弦练习')"><Glyph name="play"/>{{ last?'继续练习':'开始练习' }}</a>
         </div>
       </div>
-      <div v-if="home" class="sectionHead"><h2>推荐训练</h2><a href="?center">全部训练 ›</a></div>
+      <SongCourses/>
+      <div v-if="home" class="sectionHead"><h2>基础技巧练习</h2><a href="?center">全部训练 ›</a></div>
       <div class="courseGrid">
         <a v-for="c in courses" class="panel course" :href="practice(c.mode)">
           <Glyph :name="c.icon"/><div><b>{{ c.category }}</b><small>{{ c.hint }}</small></div><span>›</span>

@@ -38,5 +38,5 @@ export function resume(row:Visit){
 }
 export const clock=(seconds:number)=>Math.floor(seconds/60)+' 分 '+seconds%60+' 秒'
 export const stamp=(time:number)=>new Date(time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
-export const prefs=ref(read('prefs',{mirror:false,labels:true,muted:false,xTab:false}))
+export const prefs=ref(read('prefs',{mirror:false,labels:true,muted:false,xTab:false,rightHand:true}))
 watch(prefs,v=>write('prefs',v),{deep:true,flush:'sync'})

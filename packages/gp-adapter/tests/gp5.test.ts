@@ -1,9 +1,54 @@
 import { readFileSync } from 'node:fs'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { importer,model } from '@coderline/alphatab/core'
 import { PracticeTransport, TempoMap, type Cue } from '@guitar/core'
 import { readGp5 } from '../src'
 
 const bytes=readFileSync(new URL('./study.gp5',import.meta.url))
+it('preserves GP5 thumb, right-hand fingers, stroke and brush direction',()=>{
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  const bars=parsed.tracks[0]!.staves[0]!.bars
+  const first=bars[0]!.voices[0]!.beats[0]!
+  first.notes[0]!.rightHandFinger=model.Fingers.Thumb
+  const chord=bars[1]!.voices[0]!.beats[0]!
+  chord.brushType=model.BrushType.BrushUp
+  const lead=bars[2]!.voices[0]!.beats[0]!
+  lead.pickStroke=model.PickStroke.Down
+  lead.notes[0]!.rightHandFinger=model.Fingers.MiddleFinger
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try{
+    const {targets}=readGp5(bytes).convert(0,'test')
+    expect(targets[0]!.notes[0]!.pickingFinger).toBe('P')
+    expect(targets[1]!.direction).toBe('up')
+    expect(targets[3]!.direction).toBe('down')
+    expect(targets[3]!.notes[0]!.pickingFinger).toBe('M')
+  }finally{loader.mockRestore()}
+})
+it('retains explicit left-hand fingers on fretted notes only',()=>{
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  for(const bar of parsed.tracks[0]!.staves[0]!.bars)
+    for(const voice of bar.voices)for(const beat of voice.beats)
+      for(const note of beat.notes)note.leftHandFinger=model.Fingers.AnnularFinger
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try{
+    const score=readGp5(bytes).convert(0,'test')
+    expect(score.targets[0]!.notes[0]!.finger).toBeUndefined()
+    expect(score.targets[1]!.notes[0]!.finger).toBe(3)
+  }finally{loader.mockRestore()}
+})
+it('keeps notes flagged as empty in both pickup timing and regular bars',()=>{
+  const original=readGp5(bytes).convert(0,'test')
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  for (const bar of parsed.tracks[0]!.staves[0]!.bars) {
+    for (const voice of bar.voices) for (const beat of voice.beats) {
+      if (beat.notes.length) beat.isEmpty=true
+    }
+  }
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try {
+    expect(readGp5(bytes).convert(0,'test')).toEqual(original)
+  } finally { loader.mockRestore() }
+})
 it('maps independent GP5 fixture to concert pitch, absolute ticks and voice durations',()=>{
   const file=readGp5(bytes)
   expect(file.info.tracks.map(t=>t.name)).toEqual(['Lead','Open'])

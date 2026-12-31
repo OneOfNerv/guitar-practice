@@ -12,6 +12,23 @@ function event(sec:number,hz:number|null=frequencyHz(64),confidence=1):Detection
   const onsetFrame=Math.round(sec*48000)
   return {epoch:2,onsetFrame,emittedFrame:onsetFrame+4200,hz,confidence,rmsDbfs:-22,gap:false}
 }
+it('rhythm judges each chord onset once without pitch, ignoring rests, ties and dead notes',()=>{
+  const s=score(6)
+  s.targets[0]!.grade='display'
+  s.targets[0]!.notes.push({string:2,fret:0,midi:59,tieIn:false})
+  s.targets[1]!.grade='rest'
+  s.targets[2]!.notes[0]!.tieIn=true
+  s.targets[3]!.notes[0]!.technique='dead'
+  const run=new FollowTransport(s,{...plan,mode:'rhythm'},0)
+  expect(run.slots.map(s=>s.target.id)).toEqual(['0','4','5'])
+  run.input(event(run.start,null,0))
+  run.input(event(run.start,123))
+  run.input(event(run.start+1.88,null,0))
+  run.input(event(run.start+2.6,123))
+  expect(run.results.map(r=>r.verdict)).toEqual(['hit','early','late'])
+  expect(run.results.every(r=>r.cents===undefined)).toBe(true)
+  expect(run.extras).toHaveLength(0)
+})
 it('section 8: scores ten targets through the shared simulated detection path',()=>{
   const run=new FollowTransport(score(),plan,0)
   const input=new SimulatedInput(e=>run.input(e))

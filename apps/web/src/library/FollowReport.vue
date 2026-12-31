@@ -6,6 +6,7 @@ defineEmits<{retry:[number]}>()
 const pct=(v:number|null)=>v===null?'暂无有效数据':Math.round(v*1000)/10+'%'
 const ms=(v:number|null)=>v===null?'—':Math.round(v)+' ms'
 const wait=computed(()=>props.run.plan.mode==='wait')
+const rhythm=computed(()=>props.run.plan.mode==='rhythm')
 const groups=computed(()=>{
   const rows=props.run.results
   const rounds=Array.from({length:props.run.plan.rounds},(_,i)=>({
@@ -29,7 +30,7 @@ const bars=computed(()=>{
 </script>
 <template>
   <article>
-    <h3>{{ wait?'弹对再走':'节拍跟练' }}报告 · 第 {{ run.plan.from }}–{{ run.plan.to }} 小节</h3>
+    <h3>{{ wait?'弹对再走':rhythm?'节奏跟练':'节拍跟练' }}报告 · 第 {{ run.plan.from }}–{{ run.plan.to }} 小节</h3>
     <p v-if="!groups.length">暂无有效数据</p>
     <div v-for="g in groups" :key="g.title" class="group">
       <strong>{{ g.title }}</strong>
@@ -37,8 +38,8 @@ const bars=computed(()=>{
         首次命中率 {{ pct(g.first) }} · 尝试 {{ g.attempts }} 次 · 主动跳过 {{ g.manualSkips }} 次 · 停留 {{ (g.dwellMs/1000).toFixed(1) }} 秒
       </template>
       <template v-else>
-        <div>覆盖率 {{ pct(g.coverage) }} · 音高达标率 {{ pct(g.pitch) }} · 综合命中率 {{ pct(g.hit) }}</div>
-        <div>准时 {{ g.counts.hit }} · 抢拍 {{ g.counts.early }} · 拖拍 {{ g.counts.late }} · 音错 {{ g.counts.wrongPitch }} · 漏弹 {{ g.counts.miss }} · 不确定 {{ g.counts.uncertain }} · 跳过 {{ g.counts.skipped }}</div>
+        <div>覆盖率 {{ pct(g.coverage) }}<template v-if="!rhythm"> · 音高达标率 {{ pct(g.pitch) }}</template> · 命中率 {{ pct(g.hit) }}</div>
+        <div>准时 {{ g.counts.hit }} · 抢拍 {{ g.counts.early }} · 拖拍 {{ g.counts.late }}<template v-if="!rhythm"> · 音错 {{ g.counts.wrongPitch }}</template> · 漏弹 {{ g.counts.miss }} · 不确定 {{ g.counts.uncertain }} · 跳过 {{ g.counts.skipped }}</div>
         <div>节奏偏差中位数 {{ ms(g.median) }} · 绝对偏差中位数 {{ ms(g.absolute) }}</div>
         <b v-if="(g.coverage??0)<.7">覆盖率不足 70%，存在不确定或中断的目标，暂不排名。</b>
       </template>

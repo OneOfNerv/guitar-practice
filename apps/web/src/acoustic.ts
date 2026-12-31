@@ -1,5 +1,6 @@
-import { PPQ, frequencyHz, type Cue, type Output, type PracticeScore } from '@guitar/core'
+import { PPQ, frequencyHz, followTarget, type Cue, type Output, type PracticeScore } from '@guitar/core'
 import { duration as defaultDuration, pitch, type Step, type Stroke } from './exercise'
+import {picking} from './picking'
 
 // A plucked string has two slightly detuned vibration planes. Higher modes
 // decay faster, and the picking point suppresses selected partials.
@@ -104,6 +105,7 @@ export class GuitarPlayer implements Output {
   private level = 0
   private request = 0
   score!: PracticeScore
+  tapOnsets = false
   private solo = false
   set rhythmOnly(value: boolean) {
     this.solo = value
@@ -197,11 +199,19 @@ export class GuitarPlayer implements Output {
   }
 
   schedule({beat,time,end,countIn,noteEnds}: Cue) {
+    if(this.tapOnsets && !countIn){
+      if(followTarget(this.score.targets[beat]!,'rhythm'))this.sound(1,time,.8,Math.min(end,time+.07))
+      return
+    }
     if (noteEnds) {
-      const notes=this.score.targets[beat]!.notes
-      notes.forEach((n,i)=>{
-        if (!n.tieIn && n.technique!=='dead')
-          this.sound(n,time,.54/Math.sqrt(notes.length),Math.min(time+2.4,noteEnds[i]!),false)
+      const target=this.score.targets[beat]!
+      const {notes}=target
+      const direction=notes.length>4?picking(target).direction:target.direction
+      const order=notes.map((n,i)=>({n,end:noteEnds[i]!})).filter(({n})=>!n.tieIn && n.technique!=='dead')
+      if(direction)order.sort((a,b)=>direction==='up'?a.n.string-b.n.string:b.n.string-a.n.string)
+      order.forEach(({n,end},i)=>{
+        const onset=time+(direction?i*.014:0)
+        if(onset<end)this.sound(n,onset,.54/Math.sqrt(notes.length),Math.min(time+2.4,end),false,time)
       })
       return
     }
@@ -232,11 +242,14 @@ export class GuitarPlayer implements Output {
     })
   }
 
-  async audition(notes: Stroke[]) {
+  async audition(notes: Stroke[],direction:'up'|'down'|null='down',slow=false) {
     const token = ++this.request
     await this.resume()
     if (token !== this.request) return
-    this.pluck(notes,this.currentTime+.01,this.currentTime+.85,false)
+    const start=this.currentTime+.01
+    if(direction)notes=[...notes].sort((a,b)=>direction==='up'?a.string-b.string:b.string-a.string)
+    const spacing=direction?(slow ? .5/Math.max(1,notes.length-1) : .014):0
+    notes.forEach((n,i)=>this.sound(n,start+i*spacing,.54/Math.sqrt(notes.length),start+.85,false,start))
   }
 
   cancel(keepRinging: boolean) {

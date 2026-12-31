@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Grip } from './exercise'
 import { colors, targets, interpolate, transitionSeconds, type Pose } from './pose'
 
-const props = defineProps<{ grip: Grip, mirror: boolean }>()
+const props = defineProps<{ grip: Grip, mirror: boolean, base?:number }>()
 const canvas = ref<HTMLCanvasElement>()
 const wrist = ref<HTMLElement>()
 const markers = ref<HTMLElement[]>([])
@@ -36,6 +36,10 @@ function draw(pose: Pose) {
     const pad = pose.pads[Number(el.dataset.index)]!
     el.style.left = pad.x/2172*100+'%'
     el.style.top = pad.y/724*100+'%'
+    if(pad.barre || el.style.getPropertyValue('--barre')){
+      el.style.setProperty('--barre',pad.barre?pad.barre/724*100+'cqh':'')
+      el.classList.toggle('barre',!!pad.barre)
+    }
     el.style.opacity = String(pad.press * (1 - .006*pad.lift))
     el.hidden = pad.press < .01
   })
@@ -97,7 +101,7 @@ onUnmounted(() => { cancelAnimationFrame(frame); hand?.dispose() })
 </script>
 
 <template>
-  <div class="hand" :aria-label="grip.map(p => p.finger+' 指按 '+p.string+' 弦 '+p.fret+' 品').join('，')">
+  <div class="hand" :aria-label="grip.map(p => p.finger+(p.barreTo?' 指横按 '+p.string+'–'+p.barreTo:' 指按 '+p.string)+' 弦 '+(p.fret+(base??0))+' 品').join('，')">
     <div v-if="!fallback" ref="wrist" class="wrist"/>
     <canvas ref="canvas" v-show="!fallback"/>
     <i v-for="(_,i) in colors" :key="'hint'+i" ref="ghosts" hidden :data-index="i"/>
@@ -108,7 +112,8 @@ onUnmounted(() => { cancelAnimationFrame(frame); hand?.dispose() })
 </template>
 
 <style scoped>
-.hand { position: absolute; inset: 0; pointer-events: none; z-index: 1 }
+.hand { position: absolute; inset: 0; pointer-events: none; z-index: 1; container-type:size }
+.barre::before {content:'';position:absolute;bottom:100%;width:65%;height:var(--barre);background:inherit;opacity:.75;border:1px solid white;border-radius:12px 12px 0 0}
 .wrist {
   position: absolute; top: 73.3%; width: 15%; height: 26.7%; translate: -50%;
   background: linear-gradient(90deg,#12479aab,#77b8ffbf 20%,#337ee4ba 55%,#17377ea8);

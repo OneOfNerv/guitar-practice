@@ -157,7 +157,7 @@ const digits = [
         <path v-if="!harmony && !paged" d="M1 -1 L0 101 M401 0 L399 100 M792 -1 L791 101"/>
         <path v-if="!harmony" d="M799 0 L798 100" stroke-width="4"/>
       </svg>
-      <div ref="sheet" class="window" :class="{wide:paged,stacked:paged && !!steps[0]?.name}">
+      <div ref="sheet" class="window" :class="{wide:paged,stacked:paged && (!!steps[0]?.name || columns.some(c=>c.step.strokes.length>1))}">
         <div ref="track" class="track" :style="paged?{minWidth:width+'px'}:{}" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="drag=undefined">
           <i v-if="paged" :style="{left:'calc(32px + (100% - 64px) * '+fraction(tick)+')'}"/>
           <button v-for="({step,index},i) in columns" :key="i"
@@ -169,7 +169,8 @@ const digits = [
             :data-bar="barNumber(index)"
             @pointerdown="startDrag($event,index)"
             @click="!suppress || !$event.detail ? emit('select',index) : undefined">
-            <b v-if="chordStart(index)" class="shape">{{ step.name }}</b>
+            <b v-if="imported && score.targets[index]!.chordLabel" class="shape">{{ score.targets[index]!.chordLabel }}</b>
+            <b v-else-if="chordStart(index)" class="shape">{{ step.name }}</b>
             <b v-if="step.accent" class="accent">›</b>
             <b v-if="harmony && index%4===0">{{ step.name }}</b>
             <span v-for="note in step.strokes" :key="note.string"
@@ -278,6 +279,7 @@ em.hit { color:#00714a }
   .wide span svg { width:13px }
 }
 .shape,.accent{position:absolute;top:-30px;left:50%;transform:translateX(-50%);font-size:15px}
+.shape{white-space:nowrap;max-width:60px;overflow:hidden;text-overflow:ellipsis}
 .accent{font:bold 24px/1 Georgia;color:#b05b14;top:-32px}
 .shape+.accent{left:100%}
 .stacked span,.stacked button[aria-current] span{width:clamp(14px,2.2svh,22px);height:clamp(14px,2.2svh,22px)}
