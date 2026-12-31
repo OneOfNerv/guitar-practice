@@ -199,6 +199,12 @@ importers:
       '@guitar/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@guitar/gp-adapter':
+        specifier: workspace:*
+        version: link:../../packages/gp-adapter
+      dexie:
+        specifier: 4.4.7
+        version: 4.4.7
       pinia:
         specifier: ^3.0.3
         version: 3.0.4(typescript@5.9.3)(vue@3.5.48(typescript@5.9.3))
@@ -221,6 +227,15 @@ importers:
 
   packages/core: {}
 
+  packages/gp-adapter:
+    dependencies:
+      '@coderline/alphatab':
+        specifier: 1.10.0
+        version: 1.10.0
+      '@guitar/core':
+        specifier: workspace:*
+        version: link:../core
+
 packages:
 
   '@babel/helper-string-parser@7.29.20':
@@ -239,6 +254,18 @@ packages:
   '@babel/types@7.29.20':
     resolution: {integrity: sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==}
     engines: {node: '>=6.9.0'}
+
+  '@coderline/alphatab@1.10.0':
+    resolution: {integrity: sha512-G+idVmESf0p7SI3JuUCF6zXZoN7plquSTAINSpx9fcoNfaLJID8VVeJ0yDQEmNa98dTs1f96BAz/0TjhdMrXJA==}
+    engines: {node: '>=6.0.0'}
+    peerDependencies:
+      '@coderline/alphatab-vite': ^1.10.0
+      '@coderline/alphatab-webpack': ^1.10.0
+    peerDependenciesMeta:
+      '@coderline/alphatab-vite':
+        optional: true
+      '@coderline/alphatab-webpack':
+        optional: true
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
@@ -712,6 +739,9 @@ packages:
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
+  dexie@4.4.7:
+    resolution: {integrity: sha512-wemFiCl3DTCnfzyqepUTX1ugbYbkTrw3aEZOG7YjAOUoEQB5g5PrEywPzk5JpbX/SxqQ9IvjUpxCDIEjoOWEfA==}
+
   entities@7.0.1:
     resolution: {integrity: sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==}
     engines: {node: '>=0.12'}
@@ -1020,6 +1050,8 @@ snapshots:
     dependencies:
       '@babel/helper-string-parser': 7.29.20
       '@babel/helper-validator-identifier': 7.29.20
+
+  '@coderline/alphatab@1.10.0': {}
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 
@@ -1393,6 +1425,8 @@ snapshots:
   copy-anything@4.1.5: {}
 
   csstype@3.2.4: {}
+
+  dexie@4.4.7: {}
 
   entities@7.0.1: {}
 

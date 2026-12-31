@@ -1,0 +1,10 @@
+{
+  "name": "@guitar/gp-adapter",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@coderline/alphatab": "1.10.0",
+    "@guitar/core": "workspace:*"
+  }
+}

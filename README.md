@@ -20,6 +20,14 @@
 
 外放时以适中音量测量 8 次回声，耳机模式跟随 8 次点击轻敲桌面，后者包含反应偏差。也可手动填写补偿。命名路线后点「保存补偿」，本地保存测量值、时间和偏差，按名称、上下文采样率和方法区分。切换设备后请重测。当前仅用于诊断，未接入评分。见[单音界面](docs/audio.png)和[延迟记录](docs/calibration.png)，截图使用自动化模拟音频。
 
+## M3 本地曲库
+
+从右上角显示设置进入「本地曲库 · 导入 GP5」，也可打开 `/?library`。选择不超过 10 MiB 的 GP5 文件，选中六弦轨道后点「保存并练习」。可以用[原创测试谱](packages/gp-adapter/tests/study.gp5)试用。第一轨夹二品、六弦降至 D，第二轨为标准调弦。[查看手机练习页](docs/gp5.png)
+
+六线谱从上至下为第 1 至 6 弦。左侧为未加变调夹的调弦，数字为相对变调夹的品位。点击数字暂停并定位。用起始、结束小节指定循环区间，包含两端，按展开后的顺序计数。下方显示原谱小节和出现次数。复杂跳转须确认按书写顺序预览。复杂奏法只提供简化示范，死音静音，尚未接入评分。
+
+曲库只在当前浏览器、当前站点保存选中轨道的规范谱和文件信息。下次打开不必再选文件，要换轨请重新导入。删除记录不会影响原文件。请自行保留原谱，清除站点数据会移除曲库。
+
 ## 开发
 
 使用 Node.js 22.21.0、pnpm 12.21.0 和 rustup。Windows 需安装 MSVC C++ 构建工具。仓库锁定 Rust 1.100.0、wasm32-unknown-unknown 和 wasm-pack 0.15.2。首次安装和构建需联网下载工具及绑定。仓库根目录的 dev、typecheck、build 会在缺少产物或 Rust 源更新时自动构建 WASM，也可用 `pnpm wasm:build` 强制重建。
@@ -57,4 +65,5 @@ pnpm test:e2e
 - `packages/core` 是无 DOM 的 strict TypeScript 包。时间端口只读秒数，测试可推进虚拟时间。曲谱使用每四分音符 960 tick，区间左闭右开。
 - `tests/e2e` 使用 Playwright。逻辑测试在 `packages/core/tests` 和 `apps/web/tests`，使用 Vitest。
 - `crates/dsp` 实现检测器，`crates/dsp-web` 提供 WASM 绑定，`apps/web/src/audio` 管理采集、Worker、校准和诊断页。参见[进度](docs/progress.md)。
+- `packages/gp-adapter` 在导入 Worker 内使用 [alphaTab 1.10.0](https://github.com/CoderLine/alphaTab/tree/v1.10.0)（MPL-2.0，未修改）解析 GP5，不加载字体或音色库。练习页自绘六线谱。`apps/web/src/library` 使用 Dexie 4.4.7 管理 IndexedDB。
 

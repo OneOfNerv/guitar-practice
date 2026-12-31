@@ -289,6 +289,7 @@ onUnmounted(() => {
         <label>静音<input v-model="muted" type="checkbox" @change="player.volume(muted)"></label>
         <label>显示弦名<input v-model="labels" type="checkbox"></label>
         <label>左手镜像<input v-model="mirror" type="checkbox"></label>
+        <a class="audio-link" href="?library">本地曲库 · 导入 GP5 →</a>
         <a class="audio-link" href="?audio">音频诊断与校准 →</a>
         <small v-if="dev">{{ diagnostics }}</small>
         <button v-if="dev" class="simulate" @click="inject">{{ simulated || '模拟输入当前音' }}</button>

@@ -1,0 +1,168 @@
+import { importer, type model } from '@coderline/alphatab/core'
+import { PPQ, TempoMap, type GuitarString, type Note, type PracticeScore, type Target } from '@guitar/core'
+
+export const parserVersion = 'alphaTab 1.10.0 / gp5-1'
+const invalid = '曲谱数据不完整或损坏，请检查原文件。'
+const limit = '曲谱过长，最多支持 5000 小节、100000 个事件。'
+
+function orderOf(bars: model.MasterBar[]) {
+  const order: number[] = []
+  let open = -1
+  for (const b of bars) {
+    if (b.directions?.size || b.alternateEndings || (b.isRepeatStart && open >= 0)) return null
+    if (b.isRepeatStart) open = b.index
+    order.push(b.index)
+    if (b.isRepeatEnd) {
+      const from = Math.max(open, 0)
+      if (open < 0 && order.length !== b.index+1) return null
+      for (let pass=1; pass<b.repeatCount; pass++) {
+        for (let i=from; i<=b.index; i++) {
+          if (order.length >= 5000) throw Error(limit)
+          order.push(i)
+        }
+      }
+      open = -1
+    }
+    if (order.length > 5000) throw Error(limit)
+  }
+  return open < 0 ? order : null
+}
+
+export function readGp5(bytes: Uint8Array) {
+  if (bytes.length > 10*1024*1024) throw Error('文件超过 10 MiB，请选择较小的 GP5。')
+  if (bytes[0] !== 24 || !/^FICHIER GUITAR PRO v5\.(00|10)$/.test(String.fromCharCode(...bytes.subarray(1,25))))
+    throw Error('仅支持 Guitar Pro 5.00 / 5.10 文件，请检查文件内容。')
+  let score: model.Score
+  try { score = importer.ScoreLoader.loadScoreFromBytes(bytes) }
+  catch { throw Error(invalid) }
+  const bars = score.masterBars
+  if (!bars.length || !score.tracks.length) throw Error(invalid)
+  if (bars.length > 5000) throw Error(limit)
+  const order = orderOf(bars)
+  const tracks = score.tracks.map((t,index)=>{
+    const s = t.staves[0]!
+    const reason = s.isPercussion ? '打击乐' : s.tuning.length !== 6 ? '需要六弦轨'
+      : !s.bars.some(b=>b.voices.some(v=>v.beats.some(x=>x.notes.length))) ? '没有弦品音符' : ''
+    return {index,name:t.name.trim() || '轨道 '+(index+1),reason,capo:s.capo,tuning:s.tuning}
+  })
+  return {
+    info:{title:score.title.trim(), tracks, needsWritten:!order},
+    convert(index:number, id:string, written=false) {
+      if (tracks[index]?.reason !== '') throw Error('请选择可用的六弦轨道。')
+      if (!order && !written) throw Error('请确认按书写顺序预览。')
+      return convert(score,index,id,order ?? bars.map(b=>b.index),!order)
+    }
+  }
+}
+
+function duration(b:model.Beat, full:number) {
+  if (b.isFullBarRest) return full
+  const ratio = b.tupletNumerator > 0 ? b.tupletDenominator/b.tupletNumerator : 1
+  return PPQ*4/b.duration * (2-2**(-b.dots)) * ratio
+}
+
+function convert(score:model.Score,index:number,id:string,order:number[],written:boolean):PracticeScore {
+  const staff = score.tracks[index]!.staves[0]!
+  const {tuning,capo} = staff
+  if (capo<0 || capo>24 || tuning.some(n=>n<0 || n+capo>127)) throw Error(invalid)
+  const notices = new Set<string>()
+  if (written) notices.add('复杂反复或跳转未展开，按书写顺序预览。')
+  let bpm = score.tempo
+  if (!(bpm>0)) { bpm=80; notices.add('缺少速度，使用 80 BPM。') }
+  const layout = score.masterBars.map(m=>{
+    const num=m.timeSignatureNumerator, den=m.timeSignatureDenominator
+    const full=PPQ*4*num/den
+    if (!Number.isSafeInteger(full) || full<=0) throw Error(invalid)
+    let length=full
+    if (!m.index) {
+      let used=0
+      for (const track of score.tracks) for (const v of track.staves[0]!.bars[0]!.voices) {
+        const ticks=v.beats.reduce((sum,b)=>sum+(b.isEmpty || b.graceType ? 0 : duration(b,full)),0)
+        used=Math.max(used,Math.round(ticks))
+      }
+      if (used>0 && used<full) { length=used; notices.add('首小节未满，按弱起处理。') }
+    }
+    if (m.tripletFeel) notices.add('摇摆节奏按谱面时值示范。')
+    const initial=bpm
+    const changes=m.tempoAutomations.slice().sort((a,b)=>a.ratioPosition-b.ratioPosition)
+    for (const a of changes) if (a.value>0) bpm=a.value
+    return {num,den,full,length,initial,changes}
+  })
+  const tempos:PracticeScore['tempos']=[], bars:PracticeScore['bars']=[], targets:Target[]=[]
+  function tempo(tick:number,value:number) {
+    if (value<=0) return
+    const last=tempos.at(-1)
+    if (last?.tick===tick) last.bpm=value
+    else if (last?.bpm!==value) tempos.push({tick,bpm:value})
+  }
+  const held=new Map<number,{target:Target,note:Note}>()
+  const occurrences=new Map<number,number>()
+  let start=0, count=0
+  for (const source of order) {
+    const {num,den,full,length,initial,changes}=layout[source]!
+    const end=start+length, sourceBar=source+1
+    const pass=(occurrences.get(source)??0)+1
+    occurrences.set(source,pass)
+    bars.push({id:sourceBar+'-'+pass,start,end,num,den,sourceBar,pass})
+    tempo(start,initial)
+    for (const a of changes) {
+      const offset=Math.round(a.ratioPosition*full)
+      if (offset>=0 && offset<length) tempo(start+offset,a.value)
+    }
+    const groups=new Map<number,{beat:model.Beat,until:number}[]>()
+    for (const v of staff.bars[source]!.voices) {
+      let cursor=0
+      for (const beat of v.beats) {
+        if (beat.isEmpty) continue
+        if (++count>100000) throw Error(limit)
+        if (beat.graceType) { notices.add('装饰音已略过。'); continue }
+        const at=start+Math.round(cursor)
+        cursor+=duration(beat,full)
+        const until=start+Math.round(cursor)
+        if (until>end || until<=at) throw Error('第 '+sourceBar+' 小节时值超出拍号。')
+        if (!groups.has(at)) groups.set(at,[])
+        groups.get(at)!.push({beat,until})
+      }
+    }
+    if (!groups.size) groups.set(start,[])
+    for (const [at,events] of [...groups].sort(([a],[b])=>a-b)) {
+      const notes:Note[]=[]
+      let until=at, continuation=false
+      for (const {beat,until:stop} of events) {
+        if (beat.chord?.name && !beat.notes.length) notices.add('仅标注和弦的节奏不推测音高。')
+        for (const n of beat.notes) {
+          const string=(7-n.string) as GuitarString
+          const old=held.get(string)
+          if (n.isTieDestination && old?.note.end===at && old.note.fret===n.fret) {
+            old.note.end=stop
+            old.target.end=Math.max(old.target.end,stop)
+            continuation=true
+            continue
+          }
+          const midi=tuning[string-1]!+capo+n.fret
+          if (!Number.isInteger(midi) || midi<0 || midi>127 || n.fret<0 || n.fret>36) throw Error(invalid)
+          const complex=beat.brushType || beat.tap || beat.slap || beat.pop || beat.hasWhammyBar ||
+            beat.isTremolo || beat.vibrato || n.isTieDestination || n.hasBend || n.isPalmMute ||
+            n.isHammerPullOrigin || n.isHammerPullDestination || n.slideInType || n.slideOutType ||
+            n.isHarmonic || n.isGhost || n.isDead || n.isTrill || n.vibrato || n.isLeftHandTapped
+          if (complex) notices.add('复杂奏法仅作位置提示，示范简化为普通拨弦，死音静音。')
+          notes.push({string,fret:n.fret,midi,tieIn:false,end:stop,
+            ...(complex && {technique:n.isDead?'dead':'effect'})})
+          until=Math.max(until,stop)
+        }
+      }
+      const overlap=continuation || [...held.values()].some(h=>h.note.end!>at)
+      if (!notes.length && overlap) continue
+      if (!notes.length) until=events.length ? Math.min(...events.map(e=>e.until)) : end
+      const grade=!notes.length?'rest':notes.length===1 && !overlap && !notes[0]!.technique ? 'single':'display'
+      if (grade==='display' && (notes.length>1 || overlap)) notices.add('和弦及重叠声部仅供示范。')
+      const target:Target={id:id+'-'+targets.length,sourceBar,start:at,end:until,notes,grade}
+      targets.push(target)
+      if (targets.length>100000) throw Error(limit)
+      for (const note of notes) held.set(note.string,{note,target})
+    }
+    start=end
+  }
+  new TempoMap(tempos)
+  return {schema:1,id,trackId:String(index),capo,tuning:[...tuning],tempos,bars,targets,warnings:[...notices]}
+}

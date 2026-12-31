@@ -1,0 +1,162 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, shallowRef } from 'vue'
+import type { readGp5 } from '@guitar/gp-adapter'
+import type { PracticeScore } from '@guitar/core'
+import { list, load, save, remove, type Entry } from './store'
+import ScorePlayer from './ScorePlayer.vue'
+
+type Info=ReturnType<typeof readGp5>['info']
+const entries=shallowRef<Entry[]>([])
+const info=shallowRef<Info>()
+const current=shallowRef<{entry:Entry,score:PracticeScore}>()
+const index=ref(-1), written=ref(false), busy=ref(false)
+const error=ref(''), storage=ref(''), filename=ref('')
+const selection=computed(()=>info.value?.tracks[index.value])
+let worker:Worker|undefined, timer=0, parser=''
+async function refresh(){
+  try { entries.value=await list() }
+  catch { storage.value='无法读取本地曲库，请检查浏览器存储权限。' }
+}
+void refresh()
+function reset(){
+  clearTimeout(timer)
+  worker?.terminate()
+  worker=undefined
+  info.value=undefined
+  busy.value=written.value=false
+  error.value=''
+}
+onUnmounted(reset)
+function fail(message:string){
+  reset()
+  error.value=message
+}
+function wait(){
+  busy.value=true
+  timer=window.setTimeout(()=>fail('解析超时，请检查曲谱或缩小文件。'),15000)
+}
+async function choose(event:Event){
+  const input=event.target as HTMLInputElement
+  const file=input.files?.[0]
+  input.value=''
+  if (!file) return
+  reset()
+  if (file.size>10*1024*1024) return fail('文件超过 10 MiB。')
+  filename.value=file.name
+  wait()
+  try {
+    const task=worker=new Worker(new URL('./import.worker.ts',import.meta.url),{type:'module'})
+    task.onerror=()=>fail('解析模块无法加载，请刷新后重试。')
+    task.onmessage=async({data})=>{
+      clearTimeout(timer)
+      if (data.error) return fail(data.error)
+      if (data.info) {
+        const meta:Info=data.info
+        parser=data.parserVersion
+        info.value=meta
+        index.value=meta.tracks.findIndex(t=>!t.reason)
+        busy.value=false
+        return
+      }
+      const score:PracticeScore=data.score
+      const entry:Entry={id:score.id,title:info.value!.title||file.name,filename:file.name,
+        track:selection.value!.name,updatedAt:Date.now(),bars:score.bars.length,parser}
+      try {
+        await save(entry,score)
+        storage.value=''
+        await refresh()
+      } catch { storage.value='本次曲谱未保存，请检查本机空间和存储权限。仍可临时预览。' }
+      current.value={entry,score}
+      reset()
+    }
+    const bytes=new Uint8Array(await file.arrayBuffer())
+    if (worker===task) task.postMessage({bytes},[bytes.buffer])
+  } catch { fail('无法打开文件，请检查文件是否可读。') }
+}
+function start(){
+  wait()
+  worker!.postMessage({index:index.value,id:crypto.randomUUID(),written:written.value})
+}
+async function reopen(entry:Entry){
+  reset()
+  busy.value=true
+  try {
+    const score=await load(entry.id)
+    if (!score || score.schema!==1) throw Error()
+    current.value={entry,score}
+  } catch { error.value='无法打开该记录，请重新导入原文件。' }
+  finally { busy.value=false }
+}
+async function discard(entry:Entry){
+  if (!confirm('从本机删除《'+entry.title+'》的 '+entry.track+' 轨？原文件不会删除。')) return
+  try { await remove(entry.id); await refresh() }
+  catch { error.value='删除失败，请检查本机存储权限。' }
+}
+</script>
+
+<template>
+  <main class="library">
+    <p v-if="storage" role="alert">{{ storage }}</p>
+    <template v-if="current">
+      <button class="back" @click="current=undefined">‹ 返回曲库</button>
+      <ScorePlayer v-bind="current"/>
+    </template>
+    <template v-else>
+      <a class="back" href="./">‹ 内置练习</a>
+      <div class="line">
+        <h1>本地曲库</h1>
+        <button class="primary" :disabled="busy" @click="($refs.file as HTMLInputElement).click()">＋ 导入 GP5</button>
+        <input ref="file" hidden type="file" accept=".gp5" @change="choose">
+      </div>
+      <p>文件在本机解析，最大 10 MiB。清理浏览器数据会移除曲库，请保留原文件。</p>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="busy" role="status">正在读取曲谱…</p>
+      <section v-else-if="info" class="glass">
+        <h2>{{ info.title || filename }}</h2>
+        <p>{{ filename }} · 选择练习轨道</p>
+        <label v-for="t in info.tracks" :key="t.index" class="track">
+          <input type="radio" v-model="index" :value="t.index" :disabled="!!t.reason">
+          <span>{{ t.index+1 }} · {{ t.name }}<small>{{ t.reason || '六弦 · 变调夹 '+t.capo+' 品' }}</small></span>
+        </label>
+        <p v-if="!selection" role="alert">没有可用的六弦有品轨道。</p>
+        <label v-if="info.needsWritten" class="track">
+          <input type="checkbox" v-model="written">无法可靠展开跳转或反复，我同意按书写顺序预览
+        </label>
+        <div class="line">
+          <button @click="reset">取消</button>
+          <button class="primary" :disabled="!selection || (info.needsWritten && !written)" @click="start">保存并练习</button>
+        </div>
+      </section>
+      <section v-else class="glass">
+        <h2>已保存的曲谱 · {{ entries.length }}</h2>
+        <p v-if="!entries.length">从上方导入 GP5，选择六弦轨道后即可分段跟练。</p>
+        <div v-for="e in entries" :key="e.id" class="line item">
+          <button class="song" @click="reopen(e)">{{ e.title }}
+            <small>{{ e.track }} · {{ e.bars }} 小节 · {{ e.filename }}</small>
+          </button>
+          <button class="delete" @click="discard(e)">删除</button>
+        </div>
+      </section>
+    </template>
+  </main>
+</template>
+
+<style scoped>
+.library { max-width:960px; justify-content:flex-start; padding-top:max(5vh,env(safe-area-inset-top)); overflow-wrap:anywhere }
+.back { color:#185791; text-decoration:none; align-self:flex-start; padding:12px 0; margin-bottom:18px }
+.line,.track { display:flex; align-items:center; gap:12px; justify-content:space-between }
+.track { justify-content:flex-start; margin:16px 0; cursor:pointer }
+input { width:20px; height:20px; flex:none }
+section { border-radius:24px; padding:clamp(18px,4vw,32px); margin-top:14px }
+h2 { font-size:19px; margin:0 0 16px }
+p,small,.delete { color:#395571; line-height:1.65; font-size:14px }
+small { display:block; font-weight:400; margin-top:3px }
+[role=alert] { color:#892d14 }
+button { min-height:44px }
+.primary { border-radius:24px; background:#0869d9; color:white; padding:0 20px }
+button:disabled { opacity:.5; cursor:default }
+.item { border-top:1px solid #ffffff90; padding-top:12px; margin-top:12px }
+.song { flex:1; text-align:left; font-weight:650; font-size:18px; min-width:0 }
+.song:hover { color:#005fc6 }
+.delete { padding:0 8px }
+</style>

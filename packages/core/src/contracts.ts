@@ -8,6 +8,7 @@ export interface Note {
   finger?: Finger
   tieIn: boolean
   technique?: string
+  end?: Tick                 // 独立声部的延音终点
 }
 export interface Target {
   id: string                   // 展开后的唯一演奏事件
@@ -25,7 +26,7 @@ export interface PracticeScore {
   tuning: number[]             // 未加变调夹，按第 1 至 6 弦
   capo: number
   tempos: { tick: Tick; bpm: number }[]
-  bars: { id: string; start: Tick; end: Tick; num: number; den: number }[]
+  bars: { id: string; start: Tick; end: Tick; num: number; den: number; sourceBar?: number; pass?: number }[]
   targets: Target[]
   warnings: string[]
 }

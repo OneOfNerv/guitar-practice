@@ -45,6 +45,7 @@ export interface Cue {
   iteration: number
   epoch: number
   countIn: boolean
+  noteEnds?: number[]
 }
 
 export interface Output extends AudioClock {
@@ -53,8 +54,7 @@ export interface Output extends AudioClock {
   schedule(cue: Cue): void
 }
 
-// M1 lessons have one target per quarter. The cursor owns the next unsent
-// quarter, independent of animation frames and overlapping scheduling windows.
+// The cursor counts targets, including rests, across successive loop iterations.
 export class PracticeTransport implements Transport {
   readonly map: TempoMap
   private readonly limit: number
@@ -69,7 +69,7 @@ export class PracticeTransport implements Transport {
   constructor(readonly score: PracticeScore, private output: Output) {
     this.map = new TempoMap(score.tempos)
     this.limit = score.bars.at(-1)?.end ?? 0
-    if (!this.limit || this.limit % PPQ) throw new RangeError('Invalid lesson length')
+    if (!Number.isSafeInteger(this.limit) || this.limit<=0) throw new RangeError('Invalid lesson length')
     this.state = {phase:'idle',mode:'demo',epoch:0,iteration:0,tick:0,rate:1,range:{start:0,end:this.limit}}
   }
 
@@ -119,7 +119,7 @@ export class PracticeTransport implements Transport {
     this.cuePeriod = this.period(beat)
     this.anchor = at+(count-elapsedBeats)*this.cuePeriod
     s.phase = 'running'
-    this.next = Math.ceil(s.tick/PPQ-1e-9)
+    this.next = this.indexAt(s.tick)
     for (let i=0; i<count; i++) {
       const time = at+(i-elapsedBeats)*this.cuePeriod
       if (time < at) continue
@@ -132,12 +132,23 @@ export class PracticeTransport implements Transport {
     return (this.map.seconds((beat+1)*PPQ)-this.map.seconds(beat*PPQ))/this.state.rate
   }
 
+  private indexAt(tick:number) {
+    let lo=0, hi=this.score.targets.length
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1
+      if (this.score.targets[mid]!.start<tick-1e-7) lo=mid+1
+      else hi=mid
+    }
+    return lo
+  }
+
   pump(horizon = .1) {
     const s = this.state
     if (s.phase !== 'running') return
     const now = this.output.currentTime
-    const first = s.range.start/PPQ
-    const length = (s.range.end-s.range.start)/PPQ
+    const first = this.indexAt(s.range.start)
+    const length = this.indexAt(s.range.end)-first
+    if (!length) return
     const span = this.span()
     // Skip whole expired cycles on a late wakeup, never replay a backlog.
     const cycles = Math.floor((now-this.anchor)*s.rate/span)
@@ -145,12 +156,17 @@ export class PracticeTransport implements Transport {
     for (;;) {
       const round = Math.floor((this.next-first)/length)
       const beat = this.next-round*length
-      const time = this.anchor+(round*span+this.map.seconds(beat*PPQ)-this.map.seconds(s.tick))/s.rate
+      const target = this.score.targets[beat]!
+      const at = (tick:number)=>this.anchor+(round*span+this.map.seconds(tick)-this.map.seconds(s.tick))/s.rate
+      const time = at(target.start)
       if (time >= now+horizon) return
       this.next++
       if (time < now-.025) continue
       const end = this.anchor+((round+1)*span+this.map.seconds(s.range.start)-this.map.seconds(s.tick))/s.rate
-      this.output.schedule({time,end,beat,iteration:s.iteration+round,epoch:s.epoch,countIn:false})
+      const cue:Cue={time,end,beat,iteration:s.iteration+round,epoch:s.epoch,countIn:false}
+      if (target.notes.some(n=>n.end!==undefined))
+        cue.noteEnds=target.notes.map(n=>Math.min(end,at(n.end??target.end)))
+      this.output.schedule(cue)
     }
   }
 
@@ -176,7 +192,7 @@ export class PracticeTransport implements Transport {
 
   setLoop(range: RangeTicks | null) {
     const {start,end} = range ?? {start:0,end:this.limit}
-    if (![start,end].every(x=>Number.isSafeInteger(x) && x%PPQ===0) ||
+    if (![start,end].every(Number.isSafeInteger) ||
         start<0 || start>=end || end>this.limit) throw new RangeError('Invalid loop')
     this.seek(start)
     this.state.range = {start,end}

@@ -196,7 +196,15 @@ export class GuitarPlayer implements Output {
     this.release(voice,end)
   }
 
-  schedule({beat,time,end,countIn}: Cue) {
+  schedule({beat,time,end,countIn,noteEnds}: Cue) {
+    if (noteEnds) {
+      const notes=this.score.targets[beat]!.notes
+      notes.forEach((n,i)=>{
+        if (!n.tieIn && n.technique!=='dead')
+          this.sound(n,time,.54/Math.sqrt(notes.length),Math.min(time+2.4,noteEnds[i]!),false)
+      })
+      return
+    }
     this.sound(beat%4 ? 1 : 0,time,1,time+.07,!countIn)
     if (countIn || this.solo) return
     for (const v of this.voices) {

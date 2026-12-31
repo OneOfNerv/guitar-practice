@@ -2,12 +2,12 @@ import { STANDARD_TUNING, type GuitarString, type Finger } from '@guitar/core'
 
 export type Stop = { finger: Finger, string: GuitarString, fret: number }
 export type Grip = readonly Stop[]
-export type Stroke = { string: GuitarString, fret: number }
+export type Stroke = { string: GuitarString, fret: number, midi?: number }
 export type Step = { name: string, grip: Grip, strokes: Stroke[] }
 export const centres = [251, 300, 347, 394, 442, 491]
 export const duration = .75
 export const stringsByPitch = [6,5,4,3,2,1] as const
-export const pitch = (s: Stroke) => STANDARD_TUNING[s.string - 1]! + s.fret
+export const pitch = (s: Stroke) => s.midi ?? (STANDARD_TUNING[s.string - 1]! + s.fret)
 
 function stop(finger: Finger, string: GuitarString, fret: number): Stop {
   return { finger, string, fret }
