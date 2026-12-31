@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, shallowRef } from 'vue'
 import type { readGp5 } from '@guitar/gp-adapter'
 import type { PracticeScore } from '@guitar/core'
 import { list, load, save, remove, type Entry } from './store'
-import ScorePlayer from './ScorePlayer.vue'
+import App from '../App.vue'
 
 type Info=ReturnType<typeof readGp5>['info']
 const entries=shallowRef<Entry[]>([])
@@ -95,13 +95,9 @@ async function discard(entry:Entry){
 </script>
 
 <template>
-  <main class="library">
+  <App v-if="current" :song="current" :storage="storage" @library="current=undefined"/>
+  <main v-else class="library">
     <p v-if="storage" role="alert">{{ storage }}</p>
-    <template v-if="current">
-      <button class="back" @click="current=undefined">‹ 返回曲库</button>
-      <ScorePlayer v-bind="current"/>
-    </template>
-    <template v-else>
       <a class="back" href="./">‹ 内置练习</a>
       <div class="line">
         <h1>本地曲库</h1>
@@ -137,7 +133,6 @@ async function discard(entry:Entry){
           <button class="delete" @click="discard(e)">删除</button>
         </div>
       </section>
-    </template>
   </main>
 </template>
 

@@ -3,6 +3,7 @@ import { click } from './calibration'
 import type { Detection } from '@guitar/core'
 
 export interface Health {
+  processedFrame:number
   ready:boolean
   clipped:boolean
   rmsDbfs:number
@@ -14,6 +15,7 @@ export interface Health {
 }
 
 export interface Report {
+  processedFrame?:number
   health?:Health
   events?:Detection[]
   gap?:boolean

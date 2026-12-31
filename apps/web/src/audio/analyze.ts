@@ -26,7 +26,7 @@ self.onmessage = async ({data:{port,rate,epoch}}:MessageEvent<{port:MessagePort,
           lost+=data.drops || 1
           dsp.reset()
           trial=undefined
-          self.postMessage({gap:true,lost})
+          self.postMessage({gap:true,lost,processedFrame:next})
           return
         }
         dsp.push(pcm,frame0)
@@ -62,7 +62,7 @@ self.onmessage = async ({data:{port,rate,epoch}}:MessageEvent<{port:MessagePort,
         if(dsp.clipped()) clipUntil=frame0+rate*.5
         const cost=performance.now()-start
         if(frame0-last>rate/12 || cost>8) {
-          self.postMessage({health:{ready:dsp.ready(),rmsDbfs,noise:db(dsp.noise()),
+          self.postMessage({health:{processedFrame:next,ready:dsp.ready(),rmsDbfs,noise:db(dsp.noise()),
             clipped:frame0<clipUntil,pending,lost,cost,progress:trial?.samples.length}})
           last=frame0
         }

@@ -262,3 +262,29 @@ aside#practice {
   output strong { display:none }
 }
 .audio-link { display:flex; align-items:center; min-height:44px; text-decoration:none; color:#0758ab }
+
+.title { min-width:0 }
+.title h1,.title .tempo { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.mode.train { color:#005bbd; font-weight:700 }
+.position-note { position:absolute; top:5%; left:var(--side); padding:5px 12px; font-size:12px; color:#24466a; z-index:1; pointer-events:none }
+.spot { position:absolute; translate:-50% -50%; z-index:2; pointer-events:none; background:#0674e6; color:white; border:2px solid white; border-radius:50%; width:clamp(18px,2vw,30px); aspect-ratio:1; display:grid; place-items:center; font-weight:700; font-size:clamp(11px,1.15vw,16px) }
+nav.song-controls { display:flex; flex-wrap:nowrap; justify-content:space-between; color:#15528a }
+.song-controls b { font-size:16px; margin:0; white-space:nowrap }
+aside#details { width:min(350px,92vw); overflow-wrap:anywhere; max-height:78svh; background-color:#edf6fff5 }
+#details button { min-height:44px; color:#005bbd }
+@media(max-width:790px){
+  .title { max-width:29vw }
+  .title h1 { font-size:17px }
+  .song-controls b { font-size:12px }
+  .modes:has(.train) .mode { padding-inline:4px; font-size:12px; white-space:nowrap }
+  .modes:has(.train) { width:100% }
+  .modes:has(.train) button { flex:auto }
+}
+@media(max-height:560px) and (orientation:landscape){
+  .modes:has(.train) { width:auto }
+  .title { max-width:20vw }
+  .title h1 { font-size:14px }
+}
+@media(max-width:665px) and (orientation:landscape){
+  .modes:has(.train) .mode { font-size:10px; padding-inline:2px }
+}

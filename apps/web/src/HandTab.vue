@@ -1,15 +1,56 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
+import type { PracticeScore, Verdict } from '@guitar/core'
 import type { Step } from './exercise'
 
-const props = defineProps<{ steps: Step[], beat: number, begin: number, end: number, a: number, b: number }>()
+const props = defineProps<{ steps: Step[], beat: number, begin: number, end: number, a: number, b: number,
+  score:PracticeScore, barIndex:number, imported:boolean, tick:number, marks:Map<string,Verdict>|null }>()
+const symbols:Record<Verdict,string>={hit:'✓',early:'早',late:'晚',wrongPitch:'×',miss:'漏',uncertain:'?',skipped:'跳'}
+function result(index:number){
+  const verdict=props.marks?.get(props.score.targets[index]!.id)
+  return verdict?symbols[verdict]:''
+}
+const bar=computed(()=>props.score.bars[props.barIndex]!)
+const startIndex=computed(()=>{
+  let lo=0,hi=props.steps.length
+  while(lo<hi){
+    const mid=(lo+hi)>>>1
+    if(props.score.targets[mid]!.start<bar.value.start) lo=mid+1
+    else hi=mid
+  }
+  return lo
+})
+const fraction=(at:number)=>(at-bar.value.start)/(bar.value.end-bar.value.start)
+function beatLabel(index:number){
+  const offset=props.score.targets[index]!.start-bar.value.start
+  const beat=offset*bar.value.den/3840
+  return Number.isInteger(beat)?beat+1:'·'
+}
+function dead(index:number,string:number){
+  return props.score.targets[index]!.notes.some(n=>n.string===string && n.technique==='dead')
+}
+const sheet=ref<HTMLElement>()
+const width=computed(()=>{
+  let gap=1
+  for(const {index} of columns.value){
+    const t=props.score.targets[index]!
+    gap=Math.min(gap,fraction(Math.min(props.score.targets[index+1]?.start??bar.value.end,bar.value.end))-fraction(t.start))
+  }
+  return Math.ceil(32/gap)+64
+})
+watch(()=>props.tick,()=>{
+  const el=sheet.value
+  if(!el || !props.imported) return
+  const x=32+(el.scrollWidth-64)*fraction(props.tick)
+  if(x<el.scrollLeft+30 || x>el.scrollLeft+el.clientWidth-30) el.scrollLeft=Math.max(0,x-el.clientWidth*.3)
+},{flush:'post'})
 const emit = defineEmits<{ select: [index: number], range:[a:number,b:number], dragStart:[] }>()
 const drag = ref<{x:number,first:number,last:number,id:number,active:boolean}>()
 let suppress = false
 function startDrag(e: PointerEvent,index: number) {
   if (!e.isPrimary || e.button!==0) return
   suppress = false
-  const first = Math.floor(index/4)+1
+  const first = props.imported?props.barIndex+1:Math.floor(index/4)+1
   drag.value = {x:e.clientX,first,last:first,id:e.pointerId,active:false}
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
@@ -37,13 +78,19 @@ function endDrag(e: PointerEvent) {
 }
 function selected(index:number) {
   const d = drag.value
-  const bar = Math.floor(index/4)+1
+  const bar = props.imported?props.barIndex+1:Math.floor(index/4)+1
   return d?.active ? bar>=Math.min(d.first,d.last) && bar<=Math.max(d.first,d.last)
-    : (props.a!==1 || props.b*4!==props.steps.length) && bar>=props.a && bar<=props.b
+    : (props.a!==1 || props.b!==props.score.bars.length) && bar>=props.a && bar<=props.b
 }
 const harmony = computed(() => !!props.steps[0]?.name)
 const columns = computed(() => {
   const steps = props.steps
+  if(props.imported){
+    const list=[]
+    for(let index=startIndex.value;index<steps.length && props.score.targets[index]!.start<bar.value.end;index++)
+      list.push({index,step:steps[index]!})
+    return list
+  }
   if (!harmony.value) return steps.map((step,index) => ({step,index}))
   // Buffer both ends of the loop so the cursor never jumps across blank paper.
   const length = props.end - props.begin
@@ -75,36 +122,46 @@ const digits = [
 
 <template>
   <section class="paper" :class="{ scrolling:harmony }" aria-label="练习六线谱">
-    <svg class="clef" viewBox="0 0 82 112" aria-label="TAB 四四拍">
+    <svg class="clef" viewBox="0 0 82 112" :aria-label="'TAB '+bar.num+'/'+bar.den">
       <path d="M4 12 Q20 8 35 9 M21 11 L16 36 M3 69 Q12 49 24 40 L26 68 M7 59 L31 56 M12 77 L7 101 M6 79 C31 66 38 79 14 88 C39 82 28 103 5 101"/>
-      <path v-for="y in [25,59]" :key="y" :transform="'translate(51 '+y+') scale(1.25)'" :d="digits[3]"/>
+      <template v-if="bar.num===4 && bar.den===4">
+        <path v-for="y in [25,59]" :key="y" :transform="'translate(51 '+y+') scale(1.25)'" :d="digits[3]"/>
+      </template>
+      <text v-else x="61" y="51">{{ bar.num }}<tspan x="61" y="84">{{ bar.den }}</tspan></text>
     </svg>
     <div class="staff">
       <svg class="lines" viewBox="0 0 800 100" preserveAspectRatio="none" aria-hidden="true">
         <path v-for="i in 6" :key="i" :transform="'translate(0 '+(i-1)*20+')'"
           :d="'M0 0 Q200 '+ (i%3-1)*2 +' 400 0 T800 0'"/>
-        <path v-if="!harmony" d="M1 -1 L0 101 M401 0 L399 100 M792 -1 L791 101"/>
+        <path v-if="!harmony && !imported" d="M1 -1 L0 101 M401 0 L399 100 M792 -1 L791 101"/>
         <path v-if="!harmony" d="M799 0 L798 100" stroke-width="4"/>
       </svg>
-      <div class="window">
-        <div ref="track" class="track" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="drag=undefined">
+      <div ref="sheet" class="window" :class="{wide:imported}">
+        <div ref="track" class="track" :style="imported?{minWidth:width+'px'}:{}" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="drag=undefined">
+          <i v-if="imported" :style="{left:'calc(32px + (100% - 64px) * '+fraction(tick)+')'}"/>
           <button v-for="({step,index},i) in columns" :key="i"
-            :class="{ bar:harmony && index%4===0, chosen:selected(index), outside: index<begin || index>=end }"
+            :class="{ bar:harmony && index%4===0, chosen:selected(index), outside: !imported && (index<begin || index>=end) }"
+            :style="imported?{left:'calc(32px + (100% - 64px) * '+fraction(score.targets[index]!.start)+')'}:{}"
             :aria-current="beat===index && (!harmony || i===index-begin+3) ? 'step' : undefined"
-            :aria-label="harmony ? step.name+' 第 '+(index%4+1)+' 拍' : '第 '+ (index+1) +' 拍，第 '+step.strokes[0]!.string+' 弦'"
+            :aria-label="imported?(step.strokes.map(n=>n.string+'弦'+n.fret+'品').join('、')||'休止'):harmony ? step.name+' 第 '+(index%4+1)+' 拍' : '第 '+ (index+1) +' 拍，第 '+step.strokes[0]!.string+' 弦'"
             :tabindex="harmony && (i<3 || i>=end-begin+3) ? -1 : 0"
-            :data-bar="Math.floor(index/4)+1"
+            :data-bar="imported?barIndex+1:Math.floor(index/4)+1"
             @pointerdown="startDrag($event,index)"
             @click="!suppress || !$event.detail ? emit('select',index) : undefined">
             <b v-if="harmony && index%4===0">{{ step.name }}</b>
             <span v-for="note in step.strokes" :key="note.string"
               :style="{ top: (note.string-1)*20+'%', rotate: (i%3-1)*5+'deg' }">
-              <svg viewBox="0 0 20 26">
+              <template v-if="dead(index,note.string)">×</template>
+              <template v-else-if="note.fret>4">{{ note.fret }}</template>
+              <svg v-else viewBox="0 0 20 26">
                 <path v-if="note.fret" :d="digits[note.fret-1]"/>
                 <path v-else d="M13 3 C5 1 -1 22 7 23 C16 25 21 2 12 3 L10 4"/>
               </svg>
             </span>
-            <svg class="digit" viewBox="0 0 20 26"><path :d="digits[index%4]"/></svg>
+            <span v-if="!step.strokes.length" style="top:50%">休</span>
+            <em v-if="result(index)" :class="{hit:result(index)==='✓'}">{{ result(index) }}</em>
+            <svg v-else-if="!imported" class="digit" viewBox="0 0 20 26"><path :d="digits[index%4]"/></svg>
+            <small v-else>{{ beatLabel(index) }}</small>
           </button>
         </div>
       </div>
@@ -174,6 +231,15 @@ button:hover { color: var(--blue) }
 }
 .track button { touch-action: pan-y; user-select: none; -webkit-user-select: none }
 .track button.chosen { box-shadow: inset 0 -3px #2384e8; background-color: #208eff12 }
+.wide { overflow-x:auto; overflow-y:hidden; scrollbar-width:thin }
+.wide button { position:absolute; width:32px; transform:translateX(-50%) }
+.wide button[aria-current]::before { display:none }
+.wide i { position:absolute; height:130%; top:-15%; width:2px; background:var(--blue); pointer-events:none }
+.wide span { font:italic bold 16px Georgia,serif }
+.clef text { text-anchor:middle; font:bold 31px Georgia; fill:currentColor; stroke:none }
+em,small { position:absolute; left:50%; transform:translateX(-50%); top:calc(100% + min(2.8svh,23px)); font:italic 16px Georgia; color:#516078 }
+em { font:bold 15px system-ui; color:#ac4214 }
+em.hit { color:#00714a }
 @media (max-height: 560px) and (orientation:landscape) {
   .paper { height: clamp(130px,41svh,200px); border-radius: 18px }
   .staff { margin: 0; height: 52% }
