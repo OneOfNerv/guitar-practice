@@ -1,0 +1,176 @@
+* { box-sizing: border-box }
+:root {
+  font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #152741;
+  --blue: #0879f6;
+  --side: max(4vw, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 85% 105%, #79b5f9 0%, transparent 46%),
+    radial-gradient(ellipse at 20% 110%, #b2aefd 0%, transparent 35%),
+    radial-gradient(ellipse at 5% 22%, #fff5ea 0%, transparent 45%),
+    linear-gradient(135deg, #d5e2fa, #accffa 55%, #e9f6ff);
+  background-attachment: fixed;
+}
+main {
+  max-width: 1520px;
+  min-height: 100svh;
+  margin: auto;
+  overflow: hidden;
+  padding: max(24px,env(safe-area-inset-top)) var(--side) max(28px,env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation }
+button:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px }
+button svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.glass {
+  border-radius: 999px;
+  border: 1px solid #ffffffb5;
+  background: linear-gradient(153deg,#ffffffa8,#ffffff49 45%,#eaf4ff50 70%,#ffffff85);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: inset 1px 2px 3px #fffd, inset -2px -2px 4px #ffffff95, inset 0 -5px 12px #6998cf24, 0 8px 24px #35548122, 0 1px 3px #24476d1c;
+}
+header, output, nav, label { display: flex; align-items: center }
+header { gap: 16px; position: relative; z-index: 1 }
+.logo { width: 42px; color: var(--blue); transform: rotate(-14deg) }
+.title { margin-right: auto }
+h1 { font-size: clamp(23px,2.4vw,34px); margin: 0 0 3px; letter-spacing: .03em }
+small { font-size: 14px; color: #516078 }
+output { gap: 14px; padding: 8px 22px; font-size: 12px; color: #425676 }
+output span { font-size: 28px; font-weight: 650; color: #0066d8 }
+strong { display: block; font-size: 16px; color: #142947; font-variant-numeric: tabular-nums; min-width: 82px }
+.settings { width: 52px; height: 52px; display: grid; place-items: center }
+aside.glass { inset: max(96px,12svh) var(--side) auto auto; margin: 0; width: 210px; border-radius: 22px; background-color: #eef6ffdf; color: inherit; padding: 10px 18px }
+label { height: 46px; justify-content: space-between; cursor: pointer }
+input { width: 20px; height: 20px; accent-color: var(--blue) }
+.stage { position: relative; height: clamp(265px,44svh,520px); margin: 0 calc(-1 * var(--side)) }
+.guitar { position: absolute; left: 1.6%; top: 50%; width: 99%; height: 95%; transform: translateY(-50%) }
+.guitar.mirror { transform: translateY(-50%) scaleX(-1) }
+.guitar img { width: 100%; height: 100%; filter: drop-shadow(0 14px 10px #29160142); user-select: none }
+.string {
+  position: absolute; left: 38.2%; width: 61.8%; height: 6.55%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: flex-start;
+}
+.string span { position: absolute; right: 3%; color: white; font-size: clamp(12px,1.6svh,17px); font-weight: 600; text-shadow: 0 1px 4px black; background: #211208cd; padding: 0 5px; border-radius: 6px }
+.mirror span { transform: scaleX(-1) }
+.string[aria-pressed=true]::before, .string:hover::before {
+  content: ''; width: 100%; height: 3px; background: #d6faff; box-shadow: 0 0 3px 2px #00bfff,0 0 12px 4px #007aff;
+}
+.string[aria-pressed=true]::after {
+  content: ''; position: absolute; left: -9px; border: 3px solid white; width: 13px; height: 13px; border-radius: 50%;
+  background: var(--blue); box-shadow: 0 0 12px 3px #159bff;
+}
+.string[aria-pressed=true] span { background: var(--blue) }
+nav { margin: clamp(22px,4svh,46px) auto 0; width: min(100%,820px); padding: 8px; gap: 6px }
+nav button {
+  border-radius: 99px; min-height: 68px; flex: 1;
+  font-size: 13px; color: #364e70; transition: background .16s, transform .16s;
+}
+nav b { display: block; color: #132746; font-size: 22px; margin-bottom: 3px }
+.step { flex: .7; display: grid; place-items: center; color: #14396a }
+nav button:hover, .settings:hover { background-color: #ffffff70 }
+nav button:active, .settings:active { transform: scale(.95) }
+nav [aria-pressed=true] {
+  color: white;
+  background: linear-gradient(165deg, #56b6ff, #0072f4 53%, #0064de 80%, #3896ff);
+  box-shadow: inset 0 2px 3px #ffffffab, inset 0 -1px 3px #00369477, 0 5px 14px #0368e84a;
+}
+nav [aria-pressed=true] b { color: white }
+@media (max-width: 720px) {
+  main { justify-content: space-evenly }
+  header { gap: 8px }
+  .logo { display: none }
+  small { font-size: 12px }
+  output { padding: 6px 12px; gap: 7px }
+  output span { font-size: 21px }
+  strong { font-size: 13px; min-width: 65px }
+  .settings { height: 44px; width: 44px }
+  .stage { height: clamp(218px, 34svh, 330px); overflow: hidden }
+  .guitar { width: 150%; height: 82%; left: 1% }
+  .guitar.mirror { right: 1%; left: auto }
+  .string { width: 27.8% }
+  .string span { right: auto; left: 5%; font-size: 11px }
+  nav { padding: 6px; gap: 2px; margin-top: 18px; border-radius: 28px; flex-wrap: wrap }
+  nav button { min-height: 55px; font-size: 11px }
+  nav b { font-size: 17px }
+  .step { min-height: 44px; flex: 0 0 44px }
+}
+@media (max-width: 425px) {
+  nav { display: grid; grid-template-columns: repeat(6,1fr) }
+  .step { grid-row: 2; grid-column: span 3 }
+  .step:first-child { grid-column: 1/4 }
+  .step:last-child { grid-column: 4/7 }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  main { padding-block: 10px }
+  .stage { height: 220px }
+  .guitar { width: 99%; height: 100% }
+  .string { width: 61.8% }
+  nav { margin-top: 12px }
+}
+
+
+.play { display: grid; place-items: center; width: 50px; height: 50px; background-color: #0075ec; color: white }
+.play svg { fill: currentColor; stroke: none }
+.mode { padding: 0 19px; height: 48px; font-weight: 600 }
+.demo .string[aria-pressed=true]::after { display: none }
+@media (max-width: 720px) {
+  header { flex-wrap: wrap }
+  .title { width: 42% }
+  .play { width: 44px; height: 44px }
+  .mode { height: 44px; padding: 0 13px; font-size: 14px }
+  output { order: 4; margin: auto; position: absolute; top: 112%; right: 0 }
+  .stage.demo .guitar { left: -43%; width: 184% }
+  .stage.demo .mirror { left: auto; right: -43% }
+  .demo .string { width: 39% }
+  .demo .string span { left: auto; right: 1% }
+  .stage { margin-top: 35px }
+}
+@media (max-width: 358px) {
+  .title { width: auto }
+  .title small { font-size: 10px }
+  .mode { padding: 0 8px }
+}
+
+.modes { display:flex; padding: 4px }
+.mode { height: 44px; padding: 0 15px; border-radius: 24px; font-size: 14px }
+.mode[aria-current] { color: #0063d2; background: #fffe; box-shadow: 0 2px 5px #24588129 }
+.chords button:not(.step) { display: flex; align-items:center; justify-content:center; gap: 8px; flex: 1.6 }
+.chords button:not(.step) svg { width: 52px; stroke-width: 1 }
+.chords b { font-size: 19px }
+@media (max-width: 1000px) {
+  header { gap: 9px }
+  .mode { padding: 0 9px; font-size: 13px }
+  .logo { display: none }
+  output { padding-inline: 12px }
+  output span { font-size: 21px }
+}
+@media (max-width: 790px) {
+  .modes { order: 5; margin: 0 auto }
+  header { flex-wrap: wrap }
+  .title { width: auto }
+  output { order: 0; position: static; margin: 0; gap: 5px }
+  .stage { margin-top: 0 }
+  .chords { display:flex; flex-wrap: nowrap; border-radius: 36px; gap: 0 }
+  .chords button:not(.step) { flex-direction: column; gap: 0; min-height: 64px }
+  .chords button:not(.step) svg { width: 40px }
+  .chords b { font-size: 14px }
+}
+@media (max-width: 490px) {
+  header { gap: 6px; justify-content: space-between }
+  .title { margin-right: 0 }
+  h1 { font-size: 19px }
+  .title small { font-size: 10px }
+  output { padding: 6px 9px; font-size: 10px }
+  output span { font-size: 18px }
+  strong { min-width: 0; font-size: 12px }
+  .modes { width: 100%; margin-top: 6px }
+  .mode { flex: 1 }
+  .play { width: 44px; height: 44px }
+  .chords .step { flex-basis: 34px }
+}

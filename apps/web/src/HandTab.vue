@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { computed, ref, watch, onMounted } from 'vue'
+import type { Step } from './exercise'
+
+const props = defineProps<{ steps: Step[], beat: number }>()
+defineEmits<{ select: [index: number] }>()
+const harmony = computed(() => !!props.steps[0]?.name)
+const columns = computed(() => {
+  const steps = props.steps
+  if (!harmony.value) return steps.map((step,index) => ({step,index}))
+  // Buffer both ends of the loop so the cursor never jumps across blank paper.
+  return Array.from({length:steps.length+10},(_,i) => {
+    const index = (i+steps.length-3)%steps.length
+    return {step:steps[index]!,index}
+  })
+})
+const track = ref<HTMLElement>()
+function move(position: number) {
+  if (!track.value) return
+  const offset = matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.floor(position) : position
+  track.value.style.transform = harmony.value ? 'translateX('+(-12.5*(offset+1))+'%)' : ''
+}
+onMounted(() => move(props.beat))
+watch(() => [props.steps,props.beat], () => move(props.beat))
+defineExpose({move})
+
+// Ink paths for the four handwritten beat numbers.
+const digits = [
+  'M4 10 Q9 7 12 3 L9 23 M4 23 L15 22',
+  'M3 9 C7 -3 22 3 13 12 L2 23 Q9 21 17 22',
+  'M3 6 Q12 0 16 4 Q15 8 8 12 C25 8 11 30 2 21',
+  'M10 2 L2 15 L18 13 M15 5 L12 24',
+]
+</script>
+
+<template>
+  <section class="paper" :class="{ scrolling:harmony }" aria-label="练习六线谱">
+    <svg class="clef" viewBox="0 0 82 112" aria-label="TAB 四四拍">
+      <path d="M4 12 Q20 8 35 9 M21 11 L16 36 M3 69 Q12 49 24 40 L26 68 M7 59 L31 56 M12 77 L7 101 M6 79 C31 66 38 79 14 88 C39 82 28 103 5 101"/>
+      <path v-for="y in [25,59]" :key="y" :transform="'translate(51 '+y+') scale(1.25)'" :d="digits[3]"/>
+    </svg>
+    <div class="staff">
+      <svg class="lines" viewBox="0 0 800 100" preserveAspectRatio="none" aria-hidden="true">
+        <path v-for="i in 6" :key="i" :transform="'translate(0 '+(i-1)*20+')'"
+          :d="'M0 0 Q200 '+ (i%3-1)*2 +' 400 0 T800 0'"/>
+        <path v-if="!harmony" d="M1 -1 L0 101 M401 0 L399 100 M792 -1 L791 101"/>
+        <path v-if="!harmony" d="M799 0 L798 100" stroke-width="4"/>
+      </svg>
+      <div class="window">
+        <div ref="track" class="track">
+          <button v-for="({step,index},i) in columns" :key="i"
+            :class="{ bar:harmony && index%4===0, strum:step.strokes.length>1 }"
+            :aria-current="beat===index && (!harmony || i===index+3) ? 'step' : undefined"
+            :aria-label="harmony ? step.name+' 第 '+(index%4+1)+' 拍' : '第 '+ (index+1) +' 拍，第 '+step.strokes[0]!.string+' 弦'"
+            :tabindex="harmony && (i<3 || i>=steps.length+3) ? -1 : 0"
+            @click="$emit('select',index)">
+            <b v-if="harmony && index%4===0">{{ step.name }}</b>
+            <span v-for="note in step.strokes" :key="note.string"
+              :style="{ top: (note.string-1)*20+'%', rotate: (i%3-1)*5+'deg' }">
+              <svg viewBox="0 0 20 26">
+                <path v-if="note.fret" :d="digits[note.fret-1]"/>
+                <path v-else d="M13 3 C5 1 -1 22 7 23 C16 25 21 2 12 3 L10 4"/>
+              </svg>
+            </span>
+            <svg class="digit" viewBox="0 0 20 26"><path :d="digits[index%4]"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.paper {
+  display: flex;
+  align-items: center;
+  padding: 0 4%;
+  height: clamp(188px, 28svh, 310px);
+  border: 1px solid white;
+  border-radius: 26px;
+  background: linear-gradient(115deg,#fffefa,#fffcf4);
+  box-shadow: 0 16px 38px #37466115, 0 3px 5px #65584013;
+  color: #24314b;
+}
+svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.6 }
+.clef { width: 10%; max-height: 70%; margin-right: 2%; stroke-width: 3.5 }
+.staff { position: relative; display: flex; flex: 1; height: 53%; margin-bottom: 1.4rem }
+.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke-width: 1.45 }
+.lines path { vector-effect: non-scaling-stroke }
+button { position: relative; flex: 1; min-width: 0; height: 100% }
+span, .digit { position: absolute; left: 50%; transform: translate(-50%,-50%) }
+span { display: grid; place-items: center; width: 28px; height: 28px; background: #fffdf7; border-radius: 50%; transform-origin: 0 0 }
+span svg { width: 19px; stroke-width: 3.1 }
+.digit { top: calc(100% + 36px); width: 14px; opacity: .68 }
+button[aria-current] { color: var(--blue); background: linear-gradient(90deg,transparent,#419bff1a,transparent) }
+button[aria-current]::before {
+  content: ''; position: absolute; inset: -16% auto auto 50%; height: 132%; width: 2px;
+  background: currentColor; transform: translateX(-50%);
+}
+button[aria-current] span { width: 37px; height: 37px; color: white; background: var(--blue); box-shadow: 0 3px 8px #006aff3d }
+button[aria-current] .digit { opacity: 1; stroke-width: 3.6 }
+button:hover { color: var(--blue) }
+@media (max-width: 640px) {
+  .paper { height: clamp(180px, 26svh, 240px); border-radius: 20px }
+  .clef { width: 12% }
+  .digit { top: calc(100% + 30px); width: 12px }
+  span { width: 20px; height: 20px }
+  span svg { width: 14px }
+  button[aria-current] span { width: 28px; height: 28px }
+}
+.window { position: absolute; inset: -55% 0; overflow: clip }
+.track { position: absolute; inset: 26.19% 0; display: flex }
+.track button { flex: 0 0 12.5% }
+.scrolling .staff { margin-bottom: 0 }
+.scrolling .staff::before {
+  content: ''; position: absolute; top: -15%; bottom: -14%; width: 2px; left: 31.25%;
+  z-index: 1; background: #007aff; box-shadow: 0 0 8px #168dff66; pointer-events: none;
+}
+.scrolling button[aria-current]::before { display: none }
+.scrolling .window { z-index: 2 }
+.scrolling span { z-index: 1; width: 21px; height: 21px }
+.scrolling span svg { width: 14px }
+.scrolling button[aria-current] span { width: 23px; height: 23px }
+.bar { border-left: 1.5px solid currentColor }
+.bar b { position: absolute; top: -36px; left: 9%; font: italic 700 21px Georgia,serif }
+.scrolling .digit { top: calc(100% + 27px) }
+@media (max-height: 795px), (max-width:640px) {
+  .scrolling span, .scrolling button[aria-current] span { width: 17px; height: 17px }
+  .scrolling span svg { width: 12px }
+  .bar b { font-size: 17px; top: -33px }
+}
+</style>
