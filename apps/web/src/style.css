@@ -118,7 +118,7 @@ nav [aria-pressed=true] b { color: white }
 .play { display: grid; place-items: center; width: 50px; height: 50px; background-color: #0075ec; color: white }
 .play svg { fill: currentColor; stroke: none }
 .mode { padding: 0 19px; height: 48px; font-weight: 600 }
-.demo .string[aria-pressed=true]::after { display: none }
+.demo:not(.openNote) .string[aria-pressed=true]::after { display: none }
 @media (max-width: 720px) {
   header { flex-wrap: wrap }
   .title { width: 42% }
@@ -287,4 +287,81 @@ aside#details { width:min(350px,92vw); overflow-wrap:anywhere; max-height:78svh;
 }
 @media(max-width:665px) and (orientation:landscape){
   .modes:has(.train) .mode { font-size:10px; padding-inline:2px }
+}
+
+.studio { padding-block: max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-bottom)) }
+.workbar {
+  display:flex; align-items:center; gap:12px; margin-bottom:10px; color:#1b4f80;
+  font-size:14px; font-weight:600; font-variant-numeric:tabular-nums;
+}
+.workbar span { margin-right:auto; font-weight:400; color:#3a5978 }
+.workbar button { min-height:40px; padding:0 15px; background:#ffffff91; border:1px solid #ffffffd9; border-radius:99px }
+.workbar button:hover { background:#fff }
+.workbar button.expand { display:grid; place-items:center; padding:0; width:40px }
+.workbar .expand svg { width:18px }
+.workbar button.live { background:#b92931; color:white }
+.studio button:disabled { opacity:.55; cursor:default }
+.studio .notice { position:fixed; z-index:5; bottom:10px; left:50%; transform:translateX(-50%); padding:10px 18px; width:max-content; max-width:95vw; background-color:#f6faff }
+.studio #summary { width:min(300px,92vw); overflow-wrap:anywhere; padding:20px }
+.studio #summary a { text-decoration:none; color:#0059bd }
+.studio .stage { height:clamp(200px,calc(49svh - 90px),488px) }
+@media(max-width:790px) {
+  .studio .stage { height:clamp(156px,calc(45svh - 120px),320px) }
+  .workbar { font-size:12px; gap:6px }
+  .workbar button { min-height:36px; padding:0 10px }
+}
+@media(max-width:490px) and (max-height:760px) {
+  .studio { padding-block:5px }
+  .studio .stage { height:max(100px,calc(74svh - 330px)) }
+  .studio nav { margin-top:8px }
+  .studio .workbar { margin-bottom:5px }
+}
+@media(max-height:560px) and (orientation:landscape) {
+  .studio { padding-block:3px }
+  .workbar { margin-bottom:2px; font-size:12px }
+  .workbar button { min-height:28px; padding:0 12px }
+  .studio .stage { height:calc(64svh - 148px); overflow:hidden }
+  .studio .stage .guitar { height:135% }
+}
+@media(max-width:370px) and (orientation:portrait) {
+  .workbar button { padding:0 6px }
+  .workbar button.expand { width:34px }
+}
+@media(max-width:370px) and (max-height:660px) and (orientation:portrait) {
+  main.studio .paper { height:146px }
+  .studio nav { padding:4px }
+  .studio .paper .digit { top:calc(100% + 23px) }
+  .studio .paper .bar b { top:-26px; font-size:15px }
+}
+.studio #guide { width:min(364px,92vw); background-color:#f4f9fffa; max-height:78svh; padding:22px; font-size:15px; line-height:1.6 }
+.studio #guide p { color:#425676; margin:6px 0 14px }
+.studio:has(#guide) .title { max-width:min(23vw,320px) }
+.studio:has(#guide) .title h1 { font-size:clamp(15px,1.6vw,25px) }
+.studio:has(#guide) .mode { white-space:nowrap }
+.studio:has(#guide) .chords { overflow-x:auto; scrollbar-width:thin }
+.studio:has(#guide) .chords button:not(.step) { min-width:92px; flex-shrink:0 }
+@media(max-width:790px){
+  .studio:has(#guide) .chords button:not(.step) { min-width:60px }
+  .studio:has(#guide) .title { max-width:29vw }
+  .studio:has(#guide) .mode { padding-inline:5px }
+  .studio:has(#guide) .modes { justify-content:center }
+}
+@media(max-height:560px) and (orientation:landscape){
+  .studio:has(#guide) .title { max-width:18vw }
+}
+.studio:has(#guide) .chords { position:relative }
+.studio:has(#guide) .chords .step { position:sticky; left:0; z-index:1; background:#e7f3ffeb; flex:0 0 44px }
+.studio:has(#guide) .chords .step:last-child { left:auto; right:0 }
+@media(max-width:790px) and (orientation:portrait){
+  .studio:has(#guide) .title { flex:1 0 0; max-width:none }
+  .studio:has(#guide) .modes { width:100% }
+  .studio:has(#guide) output { order:0; margin:0 }
+  .studio:has(#guide) output span { font-size:15px }
+  .studio:has(#guide) .title h1 { font-size:14px }
+}
+@media(max-width:360px) and (orientation:portrait){
+  .studio:has(#guide) .rewind,.studio:has(#guide) .play,.studio:has(#guide) .settings { width:36px; height:36px }
+  .studio:has(#guide) output { display:flex; padding-inline:4px; min-height:36px }
+  .studio:has(#guide) output strong { display:block; margin:0 }
+  .studio:has(#guide) .workbar span { font-size:10px; white-space:nowrap }
 }

@@ -123,7 +123,7 @@ function measure(){
 
 <template>
 <div class="lab">
-  <a href="./">‹ 返回练习</a>
+  <a href="?practice=和弦练习">‹ 返回练习</a>
   <h1>音频诊断</h1>
   <div class="row">
     <span role="status">{{ status }}</span>

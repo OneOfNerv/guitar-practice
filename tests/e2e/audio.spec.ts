@@ -8,7 +8,7 @@ test('denial is explicit, does not retry or disable practice',async({page})=>{
       throw new DOMException('denied','NotAllowedError')
     }
   })
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.getByLabel('显示设置').click()
   await page.getByText('音频诊断与校准').click()
   await expect(page.getByRole('status')).toHaveText('麦克风已关闭')

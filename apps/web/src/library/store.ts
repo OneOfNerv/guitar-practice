@@ -9,6 +9,9 @@ export interface Entry {
   updatedAt:number
   bars:number
   parser:string
+  favorite?:boolean
+  folder?:string
+  opened?:number
 }
 
 const db = new Dexie('guitar-practice')
@@ -16,6 +19,7 @@ db.version(1).stores({catalog:'id,updatedAt',scores:'id'})
 const catalog:Table<Entry,string>=db.table('catalog')
 const scores:Table<{id:string,score:PracticeScore},string>=db.table('scores')
 
+export const update=(id:string,changes:Partial<Entry>)=>catalog.update(id,changes)
 export const list=()=>catalog.orderBy('updatedAt').reverse().toArray()
 export const load=async(id:string)=>(await scores.get(id))?.score
 export function save(entry:Entry,score:PracticeScore) {

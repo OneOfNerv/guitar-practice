@@ -65,9 +65,10 @@ test('calibrated tempo scores four scheduled synthetic pitches after count-in',a
 test('wait mode advances on a fresh pitch, retries and releases the mic',async({page},info)=>{
   await virtualMic(page)
   await page.setViewportSize({width:390,height:844})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
+  await page.getByRole('button',{name:'空弦练习'}).click()
   await page.getByLabel('显示设置').click()
-  await page.getByText(/单音跟练/).click()
+  await page.getByRole('button',{name:/单音跟练/}).click()
   await page.getByText('开启麦克风跟练').click()
   const status=page.getByRole('status')
   await expect(status).toContainText('请弹 E2')
@@ -100,7 +101,7 @@ test('wait mode advances on a fresh pitch, retries and releases the mic',async({
 test('finger practice keeps hand, string and TAB on one target in the main view',async({page},info)=>{
   await virtualMic(page)
   await page.setViewportSize({width:1194,height:834})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.getByRole('button',{name:'指法示范'}).click()
   await page.getByRole('button',{name:'跟练',exact:true}).click()
   await page.getByText('开启麦克风跟练').click()
@@ -117,7 +118,7 @@ test('finger practice keeps hand, string and TAB on one target in the main view'
   await page.keyboard.press('Escape')
   await page.getByRole('button',{name:'和弦练习'}).click()
   await expect(page.locator('nav.chords')).toBeVisible()
-  expect(new URL(page.url()).search).toBe('')
+  expect(new URL(page.url()).searchParams.get('practice')).toBe('和弦练习')
 })
 test('tempo mode drains two rounds, shows misses for silence and supports retry',async({page},info)=>{
   await virtualMic(page)

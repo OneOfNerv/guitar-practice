@@ -1,9 +1,32 @@
 import { expect, test } from '@playwright/test'
 
 const study='packages/gp-adapter/tests/study.gp5'
+test('X tab preserves positions and rests and remembers the display choice',async({page})=>{
+  await page.goto('/?library')
+  await page.locator('input[type=file]').setInputFiles(study)
+  await page.getByText('保存并练习').click()
+  await page.getByText('下一节',{exact:true}).click()
+  const notes=page.locator('.paper .x-note')
+  const chord=page.getByLabel('6弦3品、2弦1品')
+  await expect(chord).toBeVisible()
+  await expect(notes).toHaveCount(0)
+  await page.getByLabel('显示设置').click()
+  await page.getByLabel('显示 X 号谱').check()
+  await page.keyboard.press('Escape')
+  await expect(chord.locator('.x-note')).toHaveCount(2)
+  await expect(page.locator('.paper').getByText('休')).toBeVisible()
+  await page.reload()
+  await page.getByRole('button',{name:/Two strings/}).click()
+  await expect(notes).toHaveCount(1)
+  await page.getByLabel('显示设置').click()
+  await page.getByLabel('显示 X 号谱').uncheck()
+  await expect(notes).toHaveCount(0)
+  await expect(page.getByLabel('1弦0品').locator('svg')).toBeVisible()
+})
+
 test('import GP5, loop by bar, reopen without a file or parser and delete',async({page},info)=>{
   await page.setViewportSize({width:390,height:844})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.getByRole('button',{name:'显示设置'}).click()
   await page.getByText(/本地曲库/).click()
   const file=page.locator('input[type=file]')

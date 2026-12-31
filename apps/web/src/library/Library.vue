@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef } from 'vue'
+import { watch, computed, onUnmounted, ref, shallowRef } from 'vue'
 import type { readGp5 } from '@guitar/gp-adapter'
 import type { PracticeScore } from '@guitar/core'
-import { list, load, save, remove, type Entry } from './store'
+import {params, historyRows,write} from '../journal'
+import { update, list, load, save, remove, type Entry } from './store'
 import App from '../App.vue'
 
 type Info=ReturnType<typeof readGp5>['info']
 const entries=shallowRef<Entry[]>([])
 const info=shallowRef<Info>()
 const current=shallowRef<{entry:Entry,score:PracticeScore}>()
+const emit=defineEmits<{active:[boolean]}>()
+watch(current,v=>emit('active',!!v),{flush:'sync'})
 const index=ref(-1), written=ref(false), busy=ref(false)
 const error=ref(''), storage=ref(''), filename=ref('')
 const selection=computed(()=>info.value?.tracks[index.value])
@@ -17,7 +20,25 @@ async function refresh(){
   try { entries.value=await list() }
   catch { storage.value='无法读取本地曲库，请检查浏览器存储权限。' }
 }
-void refresh()
+const tab=ref(0), folder=ref('')
+const folders=computed(()=>[...new Set(entries.value.map(e=>e.folder).filter(Boolean))])
+const filtered=computed(()=>entries.value.filter(e=>tab.value===0 || (tab.value===1?e.opened:tab.value===2?e.favorite:!folder.value||e.folder===folder.value))
+  .sort((a,b)=>tab.value===1?(b.opened??0)-(a.opened??0):0))
+async function edit(e:Entry,changes:Partial<Entry>){
+  try{await update(e.id,changes);await refresh()}
+  catch{error.value='修改未保存，请检查存储权限。'}
+}
+function organize(e:Entry){
+  const name=prompt('输入文件夹名称，留空移出文件夹',e.folder??'')
+  if(name!==null){folder.value='';void edit(e,{folder:name.trim()})}
+}
+void refresh().then(()=>{
+  if(!params.has('song'))return
+  const e=entries.value.find(e=>e.id===params.get('song'))
+  history.replaceState(null,'','?library')
+  if(e)void reopen(e)
+  else error.value='曲谱已移除，请重新导入。'
+})
 function reset(){
   clearTimeout(timer)
   worker?.terminate()
@@ -60,7 +81,7 @@ async function choose(event:Event){
       }
       const score:PracticeScore=data.score
       const entry:Entry={id:score.id,title:info.value!.title||file.name,filename:file.name,
-        track:selection.value!.name,updatedAt:Date.now(),bars:score.bars.length,parser}
+        track:selection.value!.name,opened:Date.now(),updatedAt:Date.now(),bars:score.bars.length,parser}
       try {
         await save(entry,score)
         storage.value=''
@@ -83,25 +104,29 @@ async function reopen(entry:Entry){
   try {
     const score=await load(entry.id)
     if (!score || score.schema!==1) throw Error()
+    await edit(entry,{opened:Date.now()})
     current.value={entry,score}
   } catch { error.value='无法打开该记录，请重新导入原文件。' }
   finally { busy.value=false }
 }
 async function discard(entry:Entry){
   if (!confirm('从本机删除《'+entry.title+'》的 '+entry.track+' 轨？原文件不会删除。')) return
-  try { await remove(entry.id); await refresh() }
+  try { await remove(entry.id)
+    for(const row of historyRows.value)if(row.song===entry.id)row.removed=true
+    write('visits',historyRows.value)
+    await refresh() }
   catch { error.value='删除失败，请检查本机存储权限。' }
 }
 </script>
 
 <template>
   <App v-if="current" :song="current" :storage="storage" @library="current=undefined"/>
-  <main v-else class="library">
+  <div v-else class="library">
     <p v-if="storage" role="alert">{{ storage }}</p>
-      <a class="back" href="./">‹ 内置练习</a>
+
       <div class="line">
-        <h1>本地曲库</h1>
-        <button class="primary" :disabled="busy" @click="($refs.file as HTMLInputElement).click()">＋ 导入 GP5</button>
+        <b>本地曲库</b>
+        <button class="primary" :disabled="busy" @click="($refs.file as HTMLInputElement).click()">＋ 导入曲谱 · GP5</button>
         <input ref="file" hidden type="file" accept=".gp5" @change="choose">
       </div>
       <p>文件在本机解析，最大 10 MiB。清理浏览器数据会移除曲库，请保留原文件。</p>
@@ -123,21 +148,29 @@ async function discard(entry:Entry){
           <button class="primary" :disabled="!selection || (info.needsWritten && !written)" @click="start">保存并练习</button>
         </div>
       </section>
-      <section v-else class="glass">
+      <section v-else class="panel">
+        <div class="tabs"><button v-for="(name,i) in ['全部曲谱','最近打开','我的收藏','文件夹']" :aria-pressed="tab===i" @click="tab=i">{{ name }}</button></div>
+        <select v-if="tab===3" v-model="folder" aria-label="选择文件夹"><option value="">所有文件夹</option><option v-for="f in folders">{{ f }}</option></select>
+        <p v-if="tab===3">点击曲谱旁的文件夹名称即可新建或移动。</p>
         <h2>已保存的曲谱 · {{ entries.length }}</h2>
         <p v-if="!entries.length">从上方导入 GP5，选择六弦轨道后即可分段跟练。</p>
-        <div v-for="e in entries" :key="e.id" class="line item">
+        <p v-if="entries.length && !filtered.length">这里还没有曲谱。</p>
+        <div v-for="e in filtered" :key="e.id" class="line item">
           <button class="song" @click="reopen(e)">{{ e.title }}
             <small>{{ e.track }} · {{ e.bars }} 小节 · {{ e.filename }}</small>
           </button>
+          <button :aria-pressed="!!e.favorite" aria-label="收藏" @click="edit(e,{favorite:!e.favorite})">{{ e.favorite?'★':'☆' }}</button>
+          <button class="folder" title="新建或移动到文件夹" @click="organize(e)">{{ e.folder||'移入文件夹' }}</button>
           <button class="delete" @click="discard(e)">删除</button>
         </div>
       </section>
-  </main>
+  </div>
 </template>
 
 <style scoped>
-.library { max-width:960px; justify-content:flex-start; padding-top:max(5vh,env(safe-area-inset-top)); overflow-wrap:anywhere }
+.library { overflow-wrap:anywhere }
+.folder {max-width:24%;font-size:13px}
+.item button[aria-pressed]{font-size:24px;color:#be7500}
 .back { color:#185791; text-decoration:none; align-self:flex-start; padding:12px 0; margin-bottom:18px }
 .line,.track { display:flex; align-items:center; gap:12px; justify-content:space-between }
 .track { justify-content:flex-start; margin:16px 0; cursor:pointer }

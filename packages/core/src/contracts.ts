@@ -17,6 +17,7 @@ export interface Target {
   end: Tick
   notes: Note[]
   chordLabel?: string
+  accent?: boolean
   grade: 'single' | 'display' | 'rest'
 }
 export interface PracticeScore {
@@ -73,4 +74,3 @@ export interface Judgement {
   cents?: number
   deltaMs?: number
 }
-

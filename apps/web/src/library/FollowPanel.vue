@@ -5,9 +5,9 @@ import {Session,type Report} from '../audio/session'
 import {click} from '../audio/calibration'
 import FollowReport from './FollowReport.vue'
 
-const props=defineProps<{score:PracticeScore,from:number,to:number,rate:number,muted:boolean}>()
+const props=defineProps<{score:PracticeScore,from:number,to:number,rate:number,muted:boolean,rhythm?:boolean,bpm?:number|undefined}>()
 const emit=defineEmits<{active:[boolean],position:[number,number],retry:[number],judged:[Attempt]}>()
-const mode=ref<Plan['mode']>('wait'), rounds=ref(1), audible=ref(false)
+const mode=ref<Plan['mode']>(props.rhythm?'tempo':'wait'), rounds=ref(1), audible=ref(false)
 const active=ref(false), status=ref(''), feedback=ref(''), compensation=ref('')
 const report=shallowRef<FollowTransport>()
 const paused=shallowRef<FollowTransport>()
@@ -205,7 +205,8 @@ onUnmounted(()=>finish(''))
       <h2>单音跟练</h2>
       <button aria-label="关闭跟练面板" @click="panel?.close()">关闭</button>
     </div>
-    <p>第 {{ from }}–{{ to }} 小节 · {{ rate }}× · 仅在本机分析，不录音</p>
+    <p>第 {{ from }}–{{ to }} 小节 · {{ bpm?bpm+' BPM':rate+'×' }} · 仅在本机分析，不录音</p>
+    <p v-if="rhythm">用节拍跟练检查起音时机。重音、拨向和休止时的余音请录音自检。</p>
     <div v-if="status" role="status">
       <b>{{ status }}</b>
       <small>{{ compensation }}</small>

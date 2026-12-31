@@ -10,7 +10,7 @@ test('open string selection survives viewport changes without audio input', asyn
     }
   })
   await page.setViewportSize({ width: 1194, height: 834 })
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.getByRole('button', { name: '空弦练习' }).click()
   await expect(page.getByRole('status')).toContainText('82.41')
   await page.screenshot({ path: info.outputPath('open-landscape.png') })
@@ -29,7 +29,7 @@ test('open string selection survives viewport changes without audio input', asyn
 })
 
 test('tab keeps repeated notes distinct and mirrors only the instrument', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.getByRole('button', { name: '空弦练习' }).click()
   await page.getByRole('button', { name: '第 7 拍，第 2 弦' }).click()
   await expect(page.getByRole('status')).toContainText('246.94')
@@ -48,7 +48,7 @@ test('tab keeps repeated notes distinct and mirrors only the instrument', async 
 
 test('finger demo follows the score and pauses on seek', async ({ page }, info) => {
   await page.setViewportSize({width:1194,height:834})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.getByRole('button',{name:'指法示范'}).click()
   await expect(page.locator('.hand canvas')).toBeVisible()
   await expect(page.getByRole('status')).toContainText('87.31')
@@ -72,7 +72,7 @@ test('finger demo follows the score and pauses on seek', async ({ page }, info) 
 test('chord playback, shared fingers, sound and loop', async ({page},info) => {
   await traceAudio(page)
   await page.setViewportSize({width:1194,height:834})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.waitForFunction(() => document.querySelector('canvas')?.width === 1080)
   const pads = page.locator('.hand span:visible')
   await expect(pads).toHaveCount(3)
@@ -100,7 +100,7 @@ test('chord playback, shared fingers, sound and loop', async ({page},info) => {
 
 test('mobile tempo, cancellable count-in and one-bar repeat', async ({page}, info) => {
   await page.setViewportSize({width:390,height:844})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   const button = (name:string) => page.getByRole('button',{name,exact:true})
   await button('速度与循环').click()
   await page.getByRole('slider').press('End')
@@ -132,7 +132,7 @@ test('mobile tempo, cancellable count-in and one-bar repeat', async ({page}, inf
 test('metronome shares playback offset and supports live volume changes', async ({page},info) => {
   await traceAudio(page)
   await page.setViewportSize({width:390,height:844})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   const button = (name:string) => page.getByRole('button',{name,exact:true})
   await button('下一拍').click()
   await button('速度与循环').click()
@@ -158,7 +158,7 @@ test('metronome shares playback offset and supports live volume changes', async 
 })
 
 test('rapid chord changes land on the last fingering', async ({page}) => {
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.waitForFunction(() => document.querySelector('canvas')?.width === 1080)
   const choose = (name:string) => page.getByRole('button',{name,exact:true}).click()
   await choose('G6')
@@ -194,7 +194,7 @@ async function audioEvents(page:import('@playwright/test').Page):Promise<Attack[
 test('rotation, keyboard, live speed and fractional resume',async({page},info)=>{
   await traceAudio(page)
   await page.setViewportSize({width:390,height:844})
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   const button = (name:string)=>page.getByRole('button',{name,exact:true})
   await button('空弦练习').click()
   await button('速度与循环').click()
@@ -228,7 +228,7 @@ test('rotation, keyboard, live speed and fractional resume',async({page},info)=>
 })
 
 test('drag a loop while playing and keep it when changing exercise',async({page})=>{
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   const button = (name:string)=>page.getByRole('button',{name,exact:true})
   await button('空弦练习').click()
   await button('循环示范').click()
@@ -243,7 +243,7 @@ test('drag a loop while playing and keep it when changing exercise',async({page}
 
 test('half-speed presets, audible attack spacing across loop and production boundary',async({page})=>{
   await traceAudio(page)
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   const button = (name:string)=>page.getByRole('button',{name,exact:true})
   await button('空弦练习').click()
   await button('速度与循环').click()
@@ -267,7 +267,7 @@ test('half-speed presets, audible attack spacing across loop and production boun
 })
 
 test('compact landscape and portrait controls fit without scrolling',async({page})=>{
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   for (const [width,height] of [[1194,834],[390,844],[844,390],[667,375],[568,320]] as const) {
     await page.setViewportSize({width,height})
     for (const q of ['.play','.tempo','.rewind','nav','.paper']) {
@@ -281,7 +281,7 @@ test('compact landscape and portrait controls fit without scrolling',async({page
 })
 
 test('device change pauses playback and requires a new gesture',async({page})=>{
-  await page.goto('/')
+  await page.goto('/?practice=和弦练习')
   await page.locator('.play').click()
   await expect(page.locator('.tempo')).toContainText('预备')
   await page.evaluate(()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange')))

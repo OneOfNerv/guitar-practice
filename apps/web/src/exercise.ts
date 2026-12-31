@@ -3,7 +3,7 @@ import { STANDARD_TUNING, type GuitarString, type Finger } from '@guitar/core'
 export type Stop = { finger: Finger, string: GuitarString, fret: number }
 export type Grip = readonly Stop[]
 export type Stroke = { string: GuitarString, fret: number, midi?: number }
-export type Step = { name: string, grip: Grip, strokes: Stroke[] }
+export type Step = { cue?:string, accent?:boolean, name: string, grip: Grip, strokes: Stroke[] }
 export const centres = [251, 300, 347, 394, 442, 491]
 export const duration = .75
 export const stringsByPitch = [6,5,4,3,2,1] as const
@@ -41,5 +41,19 @@ function singles(fretted: boolean): Step[] {
   })
 }
 
-export const lessons = { 和弦练习: harmony, 指法示范: singles(true), 空弦练习: singles(false) }
+
+export const defaultPattern='60 62 63 50 52 53 40 42'
+export function patternSteps(text:string):Step[]{
+  const tokens=text.trim().split(/\s+/)
+  if(!tokens.length || tokens.length%4 || tokens.length>64 || tokens.some(t=>!(/^[1-6][0-4]$/).test(t))) return []
+  return tokens.map(t=>{
+    const string=Number(t[0]) as GuitarString, fret=Number(t[1])
+    return {name:'',grip:fret?[stop(fret as Finger,string,fret)]:[],strokes:[{string,fret}]}
+  })
+}
+export const lessons = {
+  和弦练习: harmony, 指法示范: singles(true), 空弦练习: singles(false),
+  爬格子:patternSteps('61 62 63 64 51 52 53 54 41 42 43 44 31 32 33 34'),
+  自定义训练:patternSteps(defaultPattern)
+}
 export type Mode = keyof typeof lessons

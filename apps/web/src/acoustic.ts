@@ -1,4 +1,4 @@
-import { frequencyHz, type Cue, type Output, type PracticeScore } from '@guitar/core'
+import { PPQ, frequencyHz, type Cue, type Output, type PracticeScore } from '@guitar/core'
 import { duration as defaultDuration, pitch, type Step, type Stroke } from './exercise'
 
 // A plucked string has two slightly detuned vibration planes. Higher modes
@@ -205,23 +205,29 @@ export class GuitarPlayer implements Output {
       })
       return
     }
-    this.sound(beat%4 ? 1 : 0,time,1,time+.07,!countIn)
-    if (countIn || this.solo) return
+    if(countIn){
+      this.sound(beat%4 ? 1 : 0,time,1,time+.07)
+      return
+    }
+    const target = this.score.targets[beat]!
+    const quarter=target.start/PPQ
+    if(Number.isInteger(quarter)) this.sound(quarter%4 ? 1 : 0,time,1,time+.07,true)
+    if(this.solo)return
     for (const v of this.voices) {
       if (v.string && v.end>end && v.time<end) this.release(v,end)
     }
-    const target = this.score.targets[beat]!
-    if (target.grade === 'rest' || target.chordLabel && beat%4 === 0) {
+    if (target.grade === 'rest' || target.chordLabel && (quarter%4===0 || target.chordLabel!==this.score.targets[beat-1]?.chordLabel)) {
       for (const old of this.voices)
         if (old.string && old.time < time && old.end > time) this.release(old,time)
     }
-    this.pluck(target.notes.filter(n=>!n.tieIn),time,end,beat%4===3)
+    const notes=target.notes.filter(n=>!n.tieIn)
+    this.pluck(notes,time,end,notes.length>1 && notes[0]!.string<notes[1]!.string, target.accent)
   }
 
-  private pluck(notes: Stroke[], time: number, end: number, up: boolean) {
+  private pluck(notes: Stroke[], time: number, end: number, up: boolean, accent=false) {
     notes.forEach((note,i)=>{
       const onset = time+i*(up ? .012:.017)
-      const volume = notes.length===1 ? .54 : (up ? .22:.28)*(1-i*.045)
+      const volume = (accent?1.45:1)*(notes.length===1 ? .54 : (up ? .22:.28)*(1-i*.045))
       if (onset < end) this.sound(note,onset,volume,Math.min(end,onset+2.4),false,time)
     })
   }
