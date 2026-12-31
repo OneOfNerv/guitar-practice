@@ -261,3 +261,4 @@ aside#practice {
   output span { font-size:14px }
   output strong { display:none }
 }
+.audio-link { display:flex; align-items:center; min-height:44px; text-decoration:none; color:#0758ab }

@@ -1,6 +1,7 @@
-import { createApp } from 'vue'
+import { createApp, defineAsyncComponent } from 'vue'
 import { createPinia } from 'pinia'
-import App from './App.vue'
 import './style.css'
 
+const App = defineAsyncComponent(() => new URLSearchParams(location.search).has('audio')
+  ? import('./audio/Diagnostics.vue') : import('./App.vue'))
 createApp(App).use(createPinia()).mount('#app')

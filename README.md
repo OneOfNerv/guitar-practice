@@ -14,12 +14,19 @@
 
 设置支持静音、左手镜像和弦名开关。指板上的弦名始终标注标准空弦。蓝色高亮表示发声弦，数字表示按弦指法。WebGL 不可用时只显示指位编号。木吉他音色由本地 Web Audio 合成，不采集声音。[试听一轮](docs/chords.wav)
 
+## M2 音频诊断
+
+从右上角设置进入「音频诊断与校准」，也可直接打开 `/?audio`。桌面使用 localhost 或 127.0.0.1，手机和平板使用设备信任的 HTTPS。点击「开启麦克风」才申请权限。保持安静约一秒，分别拨响低 E2 和高 E4，待上一根弦止音后再换弦。读数显示最近一次单音，最长停留三秒。输入电平实时更新，置信度表示周期性质量。返回练习、关闭采集或转入后台都会释放麦克风。
+
+外放时以适中音量测量 8 次回声，耳机模式跟随 8 次点击轻敲桌面，后者包含反应偏差。也可手动填写补偿。命名路线后点「保存补偿」，本地保存测量值、时间和偏差，按名称、上下文采样率和方法区分。切换设备后请重测。当前仅用于诊断，未接入评分。见[单音界面](docs/audio.png)和[延迟记录](docs/calibration.png)，截图使用自动化模拟音频。
+
 ## 开发
 
-使用 Node.js 22.21.0 和 pnpm 12.21.0。缺少 pnpm 时可运行 `npm install -g pnpm@12.21.0`。在仓库根目录运行以下命令。
+使用 Node.js 22.21.0、pnpm 12.21.0 和 rustup。Windows 需安装 MSVC C++ 构建工具。仓库锁定 Rust 1.100.0、wasm32-unknown-unknown 和 wasm-pack 0.15.2。首次安装和构建需联网下载工具及绑定。仓库根目录的 dev、typecheck、build 会在缺少产物或 Rust 源更新时自动构建 WASM，也可用 `pnpm wasm:build` 强制重建。
 
 ```sh
 pnpm install --frozen-lockfile
+rustup show
 pnpm dev
 ```
 
@@ -30,6 +37,9 @@ pnpm dev
 先完成上面的冻结安装。首次运行浏览器测试需要下载 Chromium，在 Linux 上可能还需安装系统依赖。
 
 ```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 pnpm typecheck
 pnpm test
 pnpm build
@@ -46,5 +56,5 @@ pnpm test:e2e
 - `apps/web` 使用 Vue 3、Pinia 和 Vite。Pinia 保存显示和静音设置。
 - `packages/core` 是无 DOM 的 strict TypeScript 包。时间端口只读秒数，测试可推进虚拟时间。曲谱使用每四分音符 960 tick，区间左闭右开。
 - `tests/e2e` 使用 Playwright。逻辑测试在 `packages/core/tests` 和 `apps/web/tests`，使用 Vitest。
-- 按[架构第 12 节](GuitarPractice-Architecture.md)从 M2 开始接入 Cargo 和 WASM。参见[进度](docs/progress.md)。
+- `crates/dsp` 实现检测器，`crates/dsp-web` 提供 WASM 绑定，`apps/web/src/audio` 管理采集、Worker、校准和诊断页。参见[进度](docs/progress.md)。
 

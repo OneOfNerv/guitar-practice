@@ -4,17 +4,19 @@
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "dev": "pnpm --filter @guitar/web dev",
-    "typecheck": "tsc -p packages/core && vue-tsc -p apps/web && tsc -p tsconfig.tools.json",
+    "dev": "node scripts/wasm.mjs && pnpm --filter @guitar/web dev",
+    "typecheck": "node scripts/wasm.mjs && tsc -p packages/core && vue-tsc -p apps/web && tsc -p tsconfig.tools.json",
     "test": "vitest run packages apps/web/tests",
     "build": "pnpm typecheck && pnpm --filter @guitar/web build",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "wasm:build": "wasm-pack build crates/dsp-web --target web --release --out-dir pkg --locked"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
     "@types/node": "^22.18.0",
     "typescript": "~5.9.3",
     "vitest": "^4.0.0",
-    "vue-tsc": "^3.1.0"
+    "vue-tsc": "^3.1.0",
+    "wasm-pack": "^0.15.2"
   }
 }

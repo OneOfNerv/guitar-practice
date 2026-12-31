@@ -7,3 +7,4 @@ target/
 *.local
 .env*
 *.mp4
+crates/dsp-web/pkg/

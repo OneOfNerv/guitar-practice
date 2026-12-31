@@ -1,0 +1,7 @@
+[workspace]
+members = ["crates/dsp", "crates/dsp-web"]
+resolver = "3"
+
+[profile.release]
+lto = true
+panic = "abort"
