@@ -2,15 +2,16 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import type { Step } from './exercise'
 
-const props = defineProps<{ steps: Step[], beat: number }>()
+const props = defineProps<{ steps: Step[], beat: number, begin: number, end: number }>()
 defineEmits<{ select: [index: number] }>()
 const harmony = computed(() => !!props.steps[0]?.name)
 const columns = computed(() => {
   const steps = props.steps
   if (!harmony.value) return steps.map((step,index) => ({step,index}))
   // Buffer both ends of the loop so the cursor never jumps across blank paper.
-  return Array.from({length:steps.length+10},(_,i) => {
-    const index = (i+steps.length-3)%steps.length
+  const length = props.end - props.begin
+  return Array.from({length:length+10},(_,i) => {
+    const index = props.begin + (i+length-3)%length
     return {step:steps[index]!,index}
   })
 })
@@ -18,10 +19,10 @@ const track = ref<HTMLElement>()
 function move(position: number) {
   if (!track.value) return
   const offset = matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.floor(position) : position
-  track.value.style.transform = harmony.value ? 'translateX('+(-12.5*(offset+1))+'%)' : ''
+  track.value.style.transform = harmony.value ? 'translateX('+(-12.5*(offset-props.begin+1))+'%)' : ''
 }
 onMounted(() => move(props.beat))
-watch(() => [props.steps,props.beat], () => move(props.beat))
+watch(() => [props.steps,props.beat,props.begin,props.end], () => move(props.beat))
 defineExpose({move})
 
 // Ink paths for the four handwritten beat numbers.
@@ -49,10 +50,10 @@ const digits = [
       <div class="window">
         <div ref="track" class="track">
           <button v-for="({step,index},i) in columns" :key="i"
-            :class="{ bar:harmony && index%4===0, strum:step.strokes.length>1 }"
-            :aria-current="beat===index && (!harmony || i===index+3) ? 'step' : undefined"
+            :class="{ bar:harmony && index%4===0, outside: index<begin || index>=end }"
+            :aria-current="beat===index && (!harmony || i===index-begin+3) ? 'step' : undefined"
             :aria-label="harmony ? step.name+' 第 '+(index%4+1)+' 拍' : '第 '+ (index+1) +' 拍，第 '+step.strokes[0]!.string+' 弦'"
-            :tabindex="harmony && (i<3 || i>=steps.length+3) ? -1 : 0"
+            :tabindex="harmony && (i<3 || i>=end-begin+3) ? -1 : 0"
             @click="$emit('select',index)">
             <b v-if="harmony && index%4===0">{{ step.name }}</b>
             <span v-for="note in step.strokes" :key="note.string"
@@ -99,6 +100,7 @@ button[aria-current]::before {
 }
 button[aria-current] span { width: 37px; height: 37px; color: white; background: var(--blue); box-shadow: 0 3px 8px #006aff3d }
 button[aria-current] .digit { opacity: 1; stroke-width: 3.6 }
+button.outside { opacity: .35 }
 button:hover { color: var(--blue) }
 @media (max-width: 640px) {
   .paper { height: clamp(180px, 26svh, 240px); border-radius: 20px }

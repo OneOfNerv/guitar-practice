@@ -43,3 +43,12 @@ describe('chord practice', () => {
     expect(render(lessons.空弦练习,rate)).toHaveLength(6*rate)
   })
 })
+
+it('changes loop length without transposing the attack', () => {
+  const rate = 44100
+  const normal = render(lessons.空弦练习, rate)
+  const slow = render(lessons.空弦练习, rate, 1.5)
+  expect(slow).toHaveLength(12 * rate)
+  expect(slow.slice(0,1024)).toEqual(normal.slice(0,1024))
+  expect(render(harmony.slice(4,8),rate,.375)).toHaveLength(1.5 * rate)
+})

@@ -40,7 +40,7 @@ header { gap: 16px; position: relative; z-index: 1 }
 .logo { width: 42px; color: var(--blue); transform: rotate(-14deg) }
 .title { margin-right: auto }
 h1 { font-size: clamp(23px,2.4vw,34px); margin: 0 0 3px; letter-spacing: .03em }
-small { font-size: 14px; color: #516078 }
+.tempo { font-size: 14px; color: #516078 }
 output { gap: 14px; padding: 8px 22px; font-size: 12px; color: #425676 }
 output span { font-size: 28px; font-weight: 650; color: #0066d8 }
 strong { display: block; font-size: 16px; color: #142947; font-variant-numeric: tabular-nums; min-width: 82px }
@@ -85,7 +85,7 @@ nav [aria-pressed=true] b { color: white }
   main { justify-content: space-evenly }
   header { gap: 8px }
   .logo { display: none }
-  small { font-size: 12px }
+  .tempo { font-size: 12px }
   output { padding: 6px 12px; gap: 7px }
   output span { font-size: 21px }
   strong { font-size: 13px; min-width: 65px }
@@ -133,7 +133,7 @@ nav [aria-pressed=true] b { color: white }
 }
 @media (max-width: 358px) {
   .title { width: auto }
-  .title small { font-size: 10px }
+  .title .tempo { font-size: 10px }
   .mode { padding: 0 8px }
 }
 
@@ -165,7 +165,7 @@ nav [aria-pressed=true] b { color: white }
   header { gap: 6px; justify-content: space-between }
   .title { margin-right: 0 }
   h1 { font-size: 19px }
-  .title small { font-size: 10px }
+  .title .tempo { font-size: 10px }
   output { padding: 6px 9px; font-size: 10px }
   output span { font-size: 18px }
   strong { min-width: 0; font-size: 12px }
@@ -174,3 +174,26 @@ nav [aria-pressed=true] b { color: white }
   .play { width: 44px; height: 44px }
   .chords .step { flex-basis: 34px }
 }
+
+.tempo { display: flex; align-items: center; color: #175492; font-weight: 600; white-space: nowrap }
+.tempo svg { width: 1.1em }
+.tempo:hover, .tempo:focus-visible { color: #0059c1 }
+aside#practice {
+  inset: min(110px, 14svh) auto auto max(var(--side), calc(50vw - 700px));
+  width: min(314px, 92vw); max-height: 82svh; padding: 17px;
+  background-color: #edf6fff5; font-size: 15px;
+}
+#practice .row { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+#practice .row + .row { margin-top: 10px }
+#practice b:last-child { color: #0063d2; font-variant-numeric: tabular-nums }
+#practice button, #practice select {
+  min-width: 44px; height: 44px; border: 1px solid white; border-radius: 16px;
+  color: #005bbd; background: #ffffffaa; font: inherit; cursor: pointer;
+}
+#practice button:hover { background: white }
+#practice button:disabled { opacity: .4 }
+#practice button.reset { background: none; border: none }
+#practice button.done { background: #006be1; color: white; width: 96px; border-radius: 24px }
+#practice input[type=range] { flex: 1; height: 44px; cursor: pointer }
+#practice select { margin-left: 6px; padding: 0 5px }
+#practice > label { border-bottom: 1px solid #57769f29; margin-bottom: 8px }

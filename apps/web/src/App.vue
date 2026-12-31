@@ -6,7 +6,7 @@ import FretHand from './FretHand.vue'
 import { frequencyHz, type GuitarString } from '@guitar/core'
 import HandTab from './HandTab.vue'
 import { GuitarPlayer } from './acoustic'
-import { centres, chords, duration, lessons, pitch, pluck, type Mode, type Stroke } from './exercise'
+import { centres, chords, lessons, pitch, pluck, type Mode, type Stroke } from './exercise'
 import { colors } from './pose'
 
 const mode = ref<Mode>('和弦练习')
@@ -22,6 +22,27 @@ const midi = computed(() => pitch(active.value))
 const names = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B']
 const selectedName = computed(() => names[midi.value % 12]! + (Math.floor(midi.value / 12)-1))
 const playing = ref(false)
+const bpm = ref(80)
+const leadIn = ref(false)
+const countdown = ref(0)
+const from = ref(1)
+const to = ref(4)
+const bars = computed(() => steps.value.length / 4)
+const offset = computed(() => (from.value - 1) * 4)
+const loop = computed(() => steps.value.slice(offset.value, to.value * 4))
+const partial = computed(() => from.value !== 1 || to.value !== bars.value)
+function setLoop(a: number, b: number) {
+  pause()
+  from.value = a
+  to.value = b
+  beat.value = offset.value
+  preview.value = undefined
+}
+function setTempo(value: number) {
+  if (value === bpm.value) return
+  pause()
+  bpm.value = value
+}
 const hand = ref<InstanceType<typeof FretHand>>()
 const tab = ref<InstanceType<typeof HandTab>>()
 let player: GuitarPlayer | undefined
@@ -33,6 +54,7 @@ const error = ref('')
 function pause() {
   epoch++
   playing.value = false
+  countdown.value = 0
   cancelAnimationFrame(frame)
   player?.stop()
   hand.value?.settle()
@@ -44,6 +66,8 @@ function changeMode(value: Mode) {
   preview.value = undefined
   beat.value = 0
   mode.value = value
+  from.value = 1
+  to.value = bars.value
 }
 
 function select(index: number) {
@@ -83,25 +107,29 @@ async function toggle() {
   try {
     player ??= new GuitarPlayer()
     const audio = player.clock
-    const first = beat.value
-    const score = steps.value
-    const scheduled = await player.start(score,first,true,muted.value)
+    const score = loop.value
+    const base = offset.value
+    if (beat.value < base || beat.value >= to.value * 4) beat.value = base
+    const first = beat.value - base
+    const count = leadIn.value ? 4 : 0
+    const scheduled = await player.start(score,first,true,muted.value,60/bpm.value,count)
     if (token !== epoch || scheduled === undefined) return
-    const start = scheduled
+    const { start, period: duration } = scheduled
     error.value = ''
     playing.value = true
     function draw() {
       if (audio.state !== 'running') return pause()
+      countdown.value = Math.min(count, Math.max(0, Math.ceil((start-audio.currentTime)/duration)))
       const elapsed = Math.max(0,audio.currentTime - start)
       const position = (first + elapsed / duration) % score.length
       const index = Math.floor(position)
-      if (index !== beat.value) beat.value = index
+      beat.value = base + index
       const remaining = (1 - position + index) * duration
       const next = score[(index+1)%score.length]!
       if (remaining < .21 && next.grip !== score[index]!.grip) {
         hand.value?.approach(next.grip,1-remaining/.21)
       }
-      tab.value?.move(position)
+      tab.value?.move(base + position)
       frame = requestAnimationFrame(draw)
     }
     draw()
@@ -128,7 +156,37 @@ onUnmounted(() => {
           <path stroke="white" stroke-width="3" stroke-linecap="round" d="M12 18v4m5-9v14m5-18v23m5-17v10m5-8v6"/>
         </svg>
       </div>
-      <div class="title"><h1>{{ mode }}</h1><small>{{ error || (muted ? '静音' : '木吉他') + ' · 80 BPM' }}</small></div>
+      <div class="title">
+        <h1>{{ mode }}</h1>
+        <button class="tempo" popovertarget="practice" aria-label="速度与循环">
+          {{ error || (countdown ? '预备 ' + countdown : (muted ? '静音' : partial ? '↻ ' + from + '–' + to : '木吉他') + ' · ' + bpm + ' BPM') }}
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+      </div>
+      <aside id="practice" popover class="glass">
+        <div class="row"><b>练习速度</b><b>{{ bpm }} BPM</b></div>
+        <div class="row">
+          <button aria-label="减速" :disabled="bpm<=40" @click="setTempo(bpm-5)">−</button>
+          <input type="range" aria-label="练习速度" min="40" max="160" step="5" :value="bpm"
+            @input="setTempo(($event.target as HTMLInputElement).valueAsNumber)">
+          <button aria-label="加速" :disabled="bpm>=160" @click="setTempo(bpm+5)">+</button>
+        </div>
+        <label>播放前预备 4 拍<input v-model="leadIn" type="checkbox"></label>
+        <div class="row"><b>A/B 循环</b>
+          <button class="reset" @click="setLoop(1,bars)">全曲</button>
+        </div>
+        <div class="row">
+          <label>A<select :value="from" aria-label="起始小节" @change="setLoop(Number(($event.target as HTMLSelectElement).value),to)">
+            <option v-for="i in to" :key="i" :value="i">第 {{ i }} 小节</option>
+          </select></label>
+          <label>B<select :value="to" aria-label="结束小节" @change="setLoop(from,Number(($event.target as HTMLSelectElement).value))">
+            <option v-for="i in bars" :key="i" :value="i" :disabled="i<from">第 {{ i }} 小节</option>
+          </select></label>
+        </div>
+        <div class="row"><button class="reset" @click="setTempo(80); leadIn=false; setLoop(1,bars)">恢复默认</button>
+          <button class="done" popovertarget="practice" popovertargetaction="hide">完成</button>
+        </div>
+      </aside>
       <button class="glass play" :aria-label="playing ? '暂停示范' : '循环示范'" @click="toggle">
         <svg viewBox="0 0 24 24"><path :d="playing ? 'M6 4h4v16H6z M14 4h4v16h-4z' : 'M6 3L21 12 6 21Z'"/></svg>
       </button>
@@ -169,7 +227,7 @@ onUnmounted(() => {
         </button>
       </div>
     </div>
-    <HandTab ref="tab" :steps="steps" :beat="beat" @select="select" />
+    <HandTab ref="tab" :begin="playing ? offset : 0" :end="playing ? to*4 : steps.length" :steps="steps" :beat="beat" @select="select" />
     <nav class="glass" :class="{ chords:harmony }" :aria-label="harmony ? '选择和弦' : '选择琴弦'">
       <button class="step" aria-label="上一拍" @click="select(beat - 1)">
         <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
