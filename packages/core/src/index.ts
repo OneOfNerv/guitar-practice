@@ -1,7 +1,7 @@
 export * from './contracts'
 export * from './clock'
 
-export const TICKS_PER_QUARTER = 960
+export { PPQ as TICKS_PER_QUARTER } from './transport'
 export const STANDARD_TUNING = [64, 59, 55, 50, 45, 40] as const
 
 export function frequencyHz(midi: number): number {
@@ -10,3 +10,4 @@ export function frequencyHz(midi: number): number {
   }
   return 440 * 2 ** ((midi - 69) / 12)
 }
+export * from './transport'

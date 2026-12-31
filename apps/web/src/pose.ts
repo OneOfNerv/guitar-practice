@@ -2,13 +2,18 @@ import { centres, type Grip } from './exercise'
 
 export const colors = ['#ec9513','#ef6052','#008caa','#8551d2']
 
+// Nut and effective scale length in the instrument artwork's coordinates.
+export const fretWire = (n:number) => 830 + 3500*(1-2**(-n/12))
+export function contactX(fret:number, fraction = .75) {
+  return mix(fretWire(fret-1),fretWire(fret),fraction)
+}
+
 export function targets(grip: Grip) {
   const stops = grip.map(p => {
     // Offset adjacent fingertips within fret two for Am, keeping the
     // common middle finger planted through the C -> Am transition.
-    let x = [987,1168,1348,1515][p.fret-1]!
-    if (p.fret === 2 && p.string === 4) x = 1126
-    if (p.fret === 2 && p.finger === 3) x = 1190
+    const offset = p.fret===2 && p.string===4 ? .54 : p.fret===2 && p.finger===3 ? .89 : .75
+    const x = contactX(p.fret,offset)
     return { ...p, x, y: centres[p.string-1]! }
   })
   const average = stops.reduce((sum,p) => sum + p.x - (p.finger-2.5)*106,0) / Math.max(stops.length,1)
@@ -21,9 +26,28 @@ export function targets(grip: Grip) {
     return p ? { x:p.x,y:p.y,press:1,lift:0 } :
       { x:centre + (finger-2.5)*124,y:[238,260,246,221][finger-1]! + roll*30,press:0,lift:38 }
   })
-  return { centre,pads,roll }
+  return separate({ centre,pads,roll })
 }
-export type Pose = ReturnType<typeof targets>
+type Pad = {x:number,y:number,press:number,lift:number}
+export type Pose = {centre:number,roll:number,pads:Pad[]}
+
+// Keep planted fingertips fixed. Resolve close passes by lifting the free
+// finger towards the viewer instead of sliding the target off its fret.
+function separate(pose:Pose): Pose {
+  const order = pose.pads.map((pad,i)=>({pad,i})).sort((a,b)=>b.pad.press-a.pad.press)
+  for (let i=1;i<order.length;i++) {
+    const free = order[i]!
+    if (free.pad.press===1) continue
+    for (const other of order.slice(0,i)) {
+      const p = free.pad, q = other.pad
+      const clearance = free.i===3 || other.i===3 ? 72 : 79
+      const d = clearance**2-(p.x-q.x)**2-(p.y-q.y)**2
+      if (d>0 && (p.lift-q.lift)**2<d)
+        free.pad = pose.pads[free.i] = {...p,lift:q.lift+Math.sqrt(d)}
+    }
+  }
+  return pose
+}
 
 const mix = (a:number,b:number,t:number) => a+(b-a)*t
 function ease(x:number) {
@@ -35,7 +59,7 @@ export function interpolate(from:Pose,to:Pose,t:number): Pose {
   if (t >= 1) return to
   if (t <= 0) return from
   const wrist = ease((t-.06)/.88)
-  return {
+  return separate({
     centre: mix(from.centre,to.centre,wrist),
     roll: mix(from.roll,to.roll,wrist),
     pads: from.pads.map((p,i) => {
@@ -58,7 +82,7 @@ export function interpolate(from:Pose,to:Pose,t:number): Pose {
         press:p.press*(1-ease(u/.27)) + q.press*ease((u-.74)/.26),
       }
     }),
-  }
+  })
 }
 
 export function transitionSeconds(from: Grip, to: Grip, period = .75) {

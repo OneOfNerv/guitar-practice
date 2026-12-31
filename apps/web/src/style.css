@@ -206,3 +206,58 @@ aside#practice {
 .pulses i { width: 4px; height: 4px; border-radius: 50%; background: #ffffff65 }
 .pulses i.lit { background: white; box-shadow: 0 0 4px white; transform: scale(1.35) }
 .pulses i:first-child.lit { background: #ffe29b }
+
+.rewind { display: grid; place-items: center; width: 44px; height: 44px; color: #195994 }
+.rewind svg { width: 20px }
+.title { position: relative; display:grid; min-height:44px; align-content:center }
+.title .tempo { align-self:stretch; min-height:44px; padding-top:24px; margin-top:-24px }
+.title h1 { pointer-events:none }
+#practice .presets button { font-size: 13px; flex:1; min-width:0 }
+#practice .presets [aria-pressed=true] { color:white; background:#006be1 }
+.simulate { min-height:44px; color:#0758ab }
+@media(max-width: 900px) {
+  header { gap: 5px }
+  .mode { padding-inline: 7px }
+  .play { width: 44px; height: 44px }
+  .settings { width: 44px; height: 44px }
+}
+@media(max-width: 490px) {
+  .chords .step { flex-basis: 44px }
+  .title .tempo { font-size: 10px }
+  output { padding-inline: 6px }
+}
+@media(max-width: 370px) {
+  header { gap: 3px }
+  output { order: 6; margin:auto; min-height:44px }
+  output strong { display:inline; margin-left:6px }
+  .modes { margin-top: 2px }
+}
+@media(max-height:560px) and (orientation:landscape) {
+  main { padding-block: 5px; justify-content: space-evenly }
+  header { flex-wrap: nowrap; height:48px; gap:6px }
+  .logo { display:none }
+  .title { margin:0 auto 0 0 }
+  h1 { font-size:15px; margin:0 }
+  .title .tempo { font-size:10px }
+  .modes { order:0; margin:0; padding:1px; width:auto }
+  .mode { padding:0 6px; font-size:12px }
+  output { position:static; order:0; margin:0; gap:5px; padding:4px 9px; font-size:10px }
+  output span { font-size:18px }
+  strong { font-size:12px; min-width:0 }
+  .stage { height:calc(59svh - 121px); margin-top:0 }
+  .stage .guitar, .stage.demo .guitar { width:min(100%, 118svh); left:50%; right:auto; transform: translate(-50%,-50%); height:100% }
+  .stage .guitar.mirror { transform:translate(-50%,-50%) scaleX(-1) }
+  .stage .guitar .string { width:61.8% }
+  .stage .guitar .string span { left:auto; right:1%; font-size:9px }
+  nav, nav.chords { display:flex; flex-wrap:nowrap; margin-top:5px; padding:2px; gap:2px }
+  nav button, .chords button:not(.step) { min-height:44px; font-size:11px }
+  nav b, .chords b { font-size:14px; margin:0 }
+  .chords button:not(.step) svg { display:none }
+  aside.glass, aside#practice { inset: 5svh auto auto 50%; transform:translateX(-50%); max-height:90svh }
+}
+@media(max-width: 665px) and (orientation:landscape) {
+  .mode { font-size:11px; padding-inline:3px }
+  output { display:block; text-align:center }
+  output span { font-size:14px }
+  output strong { display:none }
+}

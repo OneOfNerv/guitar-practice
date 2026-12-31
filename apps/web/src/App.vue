@@ -3,9 +3,10 @@ import { computed, ref, onUnmounted, watch } from 'vue'
 import { strings, usePracticeSettings } from './preview'
 import { storeToRefs } from 'pinia'
 import FretHand from './FretHand.vue'
-import { frequencyHz, type GuitarString } from '@guitar/core'
+import { lessonScore } from './lesson'
+import { PPQ, SimulatedInput, frequencyHz, type GuitarString } from '@guitar/core'
 import HandTab from './HandTab.vue'
-import { GuitarPlayer } from './acoustic'
+import { PracticeSession } from './session'
 import { centres, chords, lessons, pitch, pluck, type Mode, type Stroke } from './exercise'
 import { colors, transitionSeconds } from './pose'
 
@@ -23,139 +24,186 @@ const names = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B']
 const selectedName = computed(() => names[midi.value % 12]! + (Math.floor(midi.value / 12)-1))
 const playing = ref(false)
 const bpm = ref(80)
-const leadIn = ref(false)
+const leadIn = ref(true)
 const metronome = ref(false)
 const clickVolume = ref(65)
 const level = computed(() => metronome.value ? clickVolume.value/100 : 0)
-watch(level, value => player?.metronome(value))
+watch(level, value => player.metronome(value))
 const countdown = ref(0)
 const from = ref(1)
 const to = ref(4)
 const bars = computed(() => steps.value.length / 4)
 const offset = computed(() => (from.value - 1) * 4)
-const loop = computed(() => steps.value.slice(offset.value, to.value * 4))
 const partial = computed(() => from.value !== 1 || to.value !== bars.value)
+const hand = ref<InstanceType<typeof FretHand>>()
+const tab = ref<InstanceType<typeof HandTab>>()
+const error = ref('')
+const session = new PracticeSession(lessonScore(mode.value,steps.value))
+const player = session.player
+const interrupted = ref(false)
+const rhythmOnly = ref(false)
+watch([rhythmOnly,metronome],()=>{ player.rhythmOnly = rhythmOnly.value && metronome.value })
+const dev = import.meta.env.DEV
+const diagnostics = ref('')
+let lastFrame = 0
+let reportAt = 0
+const simulated = ref('')
+const input = dev ? new SimulatedInput(e=>{
+  simulated.value = '模拟输入 · '+e.hz?.toFixed(2)+' Hz'
+}) : undefined
+function inject() {
+  input?.inject({epoch:session.transport.snapshot().epoch,onsetFrame:0,emittedFrame:0,hz:frequencyHz(midi.value),
+    rmsDbfs:-22,confidence:1,gap:false})
+}
+
+let frame = 0
+let generation = 0
+
+const transitions = computed(()=>steps.value.map((step,i)=>{
+  const next = steps.value[i+1===to.value*4 ? offset.value : (i+1)%steps.value.length]!
+  return step.grip === next.grip ? 0 : transitionSeconds(step.grip,next.grip,60/bpm.value)
+}))
+
+function show(tick: number) {
+  const position = tick/PPQ
+  beat.value = Math.floor(position)
+  tab.value?.move(position)
+  return position
+}
+function pause(nextGrip = current.value.grip) {
+  generation++
+  cancelAnimationFrame(frame)
+  session.pause()
+  playing.value = false
+  countdown.value = 0
+  if (nextGrip === current.value.grip) hand.value?.settle()
+  else hand.value?.redirect()
+  show(session.transport.snapshot().tick)
+}
 function setLoop(a: number, b: number) {
   pause()
   from.value = a
   to.value = b
-  beat.value = offset.value
+  session.transport.setLoop({start:offset.value*PPQ,end:b*4*PPQ})
+  show(offset.value*PPQ)
   preview.value = undefined
+  interrupted.value = false
 }
+function home() { setLoop(from.value,to.value) }
 function setTempo(value: number) {
   if (value === bpm.value) return
-  pause()
+  session.transport.setRate(value/80)
   bpm.value = value
 }
-const hand = ref<InstanceType<typeof FretHand>>()
-const tab = ref<InstanceType<typeof HandTab>>()
-let player: GuitarPlayer | undefined
-let frame = 0
-let epoch = 0
-const error = ref('')
-
-
-function pause(nextGrip = current.value.grip) {
-  epoch++
-  playing.value = false
-  countdown.value = 0
-  cancelAnimationFrame(frame)
-  player?.stop()
-  if (nextGrip === current.value.grip) hand.value?.settle()
-  else hand.value?.redirect()
-  tab.value?.move(beat.value)
-}
-
 function changeMode(value: Mode) {
+  const a = from.value, b = to.value, all = !partial.value
   pause()
-  preview.value = undefined
   beat.value = 0
   mode.value = value
-  from.value = 1
-  to.value = bars.value
+  session.load(lessonScore(value,steps.value),bpm.value/80)
+  setLoop(Math.min(a,bars.value),all ? bars.value : Math.min(b,bars.value))
 }
 
-function select(index: number) {
+function locate(index: number) {
   const target = (index + steps.value.length) % steps.value.length
   pause(steps.value[target]!.grip)
+  session.transport.seek(target*PPQ)
   preview.value = undefined
-  beat.value = target
+  interrupted.value = false
+  show(target*PPQ)
+}
+function select(index: number) {
+  locate(index)
   void audition(current.value.strokes)
 }
-
 function pick(string: GuitarString) {
   if (!harmony.value) return select(steps.value.findIndex(s => s.strokes[0]!.string === string))
   pause()
   preview.value = pluck(current.value.grip,string)
   void audition([preview.value])
 }
-
 function chooseChord(index: number) {
-  pause(steps.value[index*4]!.grip)
-  preview.value = undefined
-  beat.value = index * 4
+  locate(index*4)
   void audition(steps.value[beat.value+1]!.strokes)
 }
 
 async function audition(strokes: Stroke[]) {
   if (muted.value) return
   try {
-    player ??= new GuitarPlayer()
-    await player.start([{ name:'', grip:current.value.grip, strokes }],0,false)
+    await player.audition(strokes)
     error.value = ''
   } catch { error.value = '试听不可用' }
 }
 
+function draw() {
+  if (player.suspended) return interrupt()
+  const now = player.displayTime
+  const snap = session.transport.snapshot(now)
+  if (dev) {
+    const time = performance.now()
+    if (time>=reportAt) {
+      diagnostics.value = '代次 '+snap.epoch+' · 第 '+(snap.iteration+1)+' 轮 · '+Math.floor(snap.tick)+' tick · '+
+        player.sampleRate+' Hz · 待播 '+player.pending+' · 帧间隔 '+(lastFrame ? Math.round(time-lastFrame) : 0)+' ms'
+      reportAt = time+250
+    }
+    lastFrame = time
+  }
+  countdown.value = session.transport.remaining(now)
+  const position = show(snap.tick)
+  const i = beat.value
+  const remaining = (1-position+i)*session.transport.period(i)
+  const approach = transitions.value[i]!
+  if (remaining < approach && snap.phase==='running') {
+    hand.value?.approach(steps.value[i+1===to.value*4 ? offset.value : i+1]!.grip,1-remaining/approach)
+  }
+  frame = requestAnimationFrame(draw)
+}
 async function toggle() {
   if (playing.value) return pause()
   preview.value = undefined
-  const token = ++epoch
+  interrupted.value = false
+  const token = ++generation
+  playing.value = true
   try {
-    player ??= new GuitarPlayer()
-    const audio = player.clock
-    const score = loop.value
-    const base = offset.value
-    if (beat.value < base || beat.value >= to.value * 4) beat.value = base
-    const first = beat.value - base
-    const count = leadIn.value ? 4 : 0
-    const scheduled = await player.start(score,first,true,muted.value,60/bpm.value,count,level.value)
-    if (token !== epoch || scheduled === undefined) return
-    const { start, period: duration } = scheduled
-    const transitions = score.map((step,i) => {
-      const next = score[(i+1)%score.length]!
-      return next.grip === step.grip ? 0 : transitionSeconds(step.grip,next.grip,duration)
-    })
+    player.volume(muted.value)
     player.metronome(level.value)
+    await session.play(leadIn.value)
+    if (token !== generation) return
     error.value = ''
-    playing.value = true
-    function draw() {
-      if (audio.state !== 'running') return pause()
-      countdown.value = Math.min(count, Math.max(0, Math.ceil((start-audio.currentTime)/duration)))
-      const elapsed = Math.max(0,audio.currentTime - start)
-      const position = (first + elapsed / duration) % score.length
-      const index = Math.floor(position)
-      beat.value = base + index
-      const remaining = (1 - position + index) * duration
-      const next = score[(index+1)%score.length]!
-      const approach = transitions[index]!
-      if (remaining < approach) {
-        hand.value?.approach(next.grip,1-remaining/approach)
-      }
-      tab.value?.move(base + position)
-      frame = requestAnimationFrame(draw)
-    }
+    lastFrame = 0
     draw()
   } catch {
+    if (token !== generation) return
     error.value = '无法启动音频'
     pause()
   }
 }
-function interrupt() { if (document.hidden) pause() }
-document.addEventListener('visibilitychange', interrupt)
-onUnmounted(() => {
-  document.removeEventListener('visibilitychange', interrupt)
+function interrupt() {
+  if (!playing.value) { player.cancel(false); return }
   pause()
-  void player?.clock.close()
+  session.transport.interrupt()
+  interrupted.value = true
+}
+function visibility() { if (document.hidden) interrupt() }
+function keyboard(e: KeyboardEvent) {
+  if (e.altKey || e.metaKey || e.ctrlKey || e.repeat ||
+      (e.target as Element)?.closest?.('input,select,textarea,[contenteditable],aside')) return
+  if (e.code === 'Space') void toggle()
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+    select((Math.floor(beat.value/4)+(e.key==='ArrowLeft' ? -1 : 1))*4)
+  else if (e.key === 'Home') home()
+  else return
+  e.preventDefault()
+}
+document.addEventListener('keydown',keyboard)
+document.addEventListener('visibilitychange',visibility)
+navigator.mediaDevices?.addEventListener('devicechange',interrupt)
+onUnmounted(() => {
+  document.removeEventListener('keydown',keyboard)
+  document.removeEventListener('visibilitychange',visibility)
+  navigator.mediaDevices?.removeEventListener('devicechange',interrupt)
+  pause()
+  session.dispose()
 })
 </script>
 
@@ -171,17 +219,20 @@ onUnmounted(() => {
       <div class="title">
         <h1>{{ mode }}</h1>
         <button class="tempo" popovertarget="practice" aria-label="速度与循环">
-          {{ error || (countdown ? '预备 ' + countdown : (muted ? '静音' : partial ? '↻ ' + from + '–' + to : '木吉他') + ' · ' + bpm + ' BPM') }}
+          {{ error || (interrupted ? '点播放继续' : '') || (countdown ? '预备 ' + countdown : (muted ? '静音' : partial ? '↻ ' + from + '–' + to : '木吉他') + ' · ' + bpm + ' BPM') }}
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
         </button>
       </div>
       <aside id="practice" popover class="glass">
         <div class="row"><b>练习速度</b><b>{{ bpm }} BPM</b></div>
         <div class="row">
-          <button aria-label="减速" :disabled="bpm<=40" @click="setTempo(bpm-5)">−</button>
-          <input type="range" aria-label="练习速度" min="40" max="160" step="5" :value="bpm"
+          <button aria-label="减速" :disabled="bpm<=32" @click="setTempo(bpm-4)">−</button>
+          <input type="range" aria-label="练习速度" min="32" max="120" step="4" :value="bpm"
             @input="setTempo(($event.target as HTMLInputElement).valueAsNumber)">
-          <button aria-label="加速" :disabled="bpm>=160" @click="setTempo(bpm+5)">+</button>
+          <button aria-label="加速" :disabled="bpm>=120" @click="setTempo(bpm+4)">+</button>
+        </div>
+        <div class="row presets">
+          <button v-for="rate in [.5,.75,1,1.25,1.5]" :key="rate" :aria-pressed="bpm===80*rate" @click="setTempo(80*rate)">{{ rate }}×</button>
         </div>
         <label>节拍器<span class="meter-note">每小节首拍加重</span><input v-model="metronome" aria-label="节拍器" type="checkbox"></label>
         <div v-if="metronome" class="row click-volume">
@@ -189,6 +240,7 @@ onUnmounted(() => {
           <input v-model.number="clickVolume" type="range" aria-label="节拍器音量" min="0" max="100" step="5">
           <span>{{ clickVolume }}%</span>
         </div>
+        <label v-if="metronome">仅听节拍器<input type="checkbox" v-model="rhythmOnly"></label>
         <label>播放前预备 4 拍<input v-model="leadIn" type="checkbox"></label>
         <div class="row"><b>A/B 循环</b>
           <button class="reset" @click="setLoop(1,bars)">全曲</button>
@@ -201,10 +253,13 @@ onUnmounted(() => {
             <option v-for="i in bars" :key="i" :value="i" :disabled="i<from">第 {{ i }} 小节</option>
           </select></label>
         </div>
-        <div class="row"><button class="reset" @click="setTempo(80); leadIn=false; metronome=false; clickVolume=65; setLoop(1,bars)">恢复默认</button>
+        <div class="row"><button class="reset" @click="setTempo(80); leadIn=true; metronome=false; rhythmOnly=false; clickVolume=65; setLoop(1,bars)">恢复默认</button>
           <button class="done" popovertarget="practice" popovertargetaction="hide">完成</button>
         </div>
       </aside>
+      <button class="glass rewind" aria-label="回到起点" @click="home">
+        <svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 9 12l10 7z"/></svg>
+      </button>
       <button class="glass play" :aria-label="playing ? '暂停示范' : '循环示范'" @click="toggle">
         <svg viewBox="0 0 24 24"><path :d="playing ? 'M6 4h4v16H6z M14 4h4v16h-4z' : 'M6 3L21 12 6 21Z'"/></svg>
         <span v-if="metronome" class="pulses" aria-hidden="true">
@@ -231,9 +286,11 @@ onUnmounted(() => {
         </svg>
       </button>
       <aside id="options" popover class="glass">
-        <label>静音<input v-model="muted" type="checkbox" @change="player?.volume(muted)"></label>
+        <label>静音<input v-model="muted" type="checkbox" @change="player.volume(muted)"></label>
         <label>显示弦名<input v-model="labels" type="checkbox"></label>
         <label>左手镜像<input v-model="mirror" type="checkbox"></label>
+        <small v-if="dev">{{ diagnostics }}</small>
+        <button v-if="dev" class="simulate" @click="inject">{{ simulated || '模拟输入当前音' }}</button>
       </aside>
     </header>
     <div class="stage" :class="{ demo: current.grip.length }">
@@ -248,7 +305,7 @@ onUnmounted(() => {
         </button>
       </div>
     </div>
-    <HandTab ref="tab" :begin="playing ? offset : 0" :end="playing ? to*4 : steps.length" :steps="steps" :beat="beat" @select="select" />
+    <HandTab ref="tab" :begin="playing ? offset : 0" :end="playing ? to*4 : steps.length" :steps="steps" :beat="beat" :a="from" :b="to" @drag-start="pause()" @range="setLoop" @select="select" />
     <nav class="glass" :class="{ chords:harmony }" :aria-label="harmony ? '选择和弦' : '选择琴弦'">
       <button class="step" aria-label="上一拍" @click="select(beat - 1)">
         <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>

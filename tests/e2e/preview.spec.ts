@@ -22,7 +22,7 @@ test('open string selection survives viewport changes without audio input', asyn
   await page.screenshot({ path: info.outputPath('open-portrait.png') })
   await page.locator('.string').nth(4).click()
   await expect(page.getByRole('status')).toContainText('110.00')
-  await expect(page.locator('button[aria-pressed=true]')).toHaveCount(2)
+  await expect(page.locator('.string[aria-pressed=true], nav button[aria-pressed=true]')).toHaveCount(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   expect(await page.locator('body').getAttribute('data-mic')).toBeNull()
   expect(errors).toEqual([])
@@ -57,7 +57,7 @@ test('finger demo follows the score and pauses on seek', async ({ page }, info) 
   await expect(page.locator('.hand span:visible')).toHaveCSS('opacity', '1')
   await page.screenshot({path:info.outputPath('single-landscape.png')})
   await page.getByRole('button',{name:'循环示范'}).click()
-  await expect(page.locator('.hand span:visible')).toHaveText(['2'])
+  await expect(page.locator('.hand span:visible')).toHaveText(['2'],{timeout:6500})
   await page.getByRole('button',{name:'第 4 拍，第 3 弦'}).click()
   await expect(page.getByRole('button',{name:'循环示范'})).toBeVisible()
   await expect(page.locator('.hand span:visible')).toHaveText(['4'])
@@ -70,21 +70,7 @@ test('finger demo follows the score and pauses on seek', async ({ page }, info) 
 
 
 test('chord playback, shared fingers, sound and loop', async ({page},info) => {
-  await page.addInitScript(() => {
-    const start = AudioBufferSourceNode.prototype.start
-    AudioBufferSourceNode.prototype.start = function(...args: Parameters<typeof start>) {
-      if (this.loop && this.buffer) {
-        const pcm = this.buffer.getChannelData(0)
-        const rate = this.buffer.sampleRate
-        const energy = Array.from({length:16}, (_,i) => {
-          const offset = Math.round(i*.75*rate)
-          return pcm.slice(offset,offset+rate/4).reduce((sum,x)=>sum+x*x,0)/rate
-        })
-        document.body.dataset.render = JSON.stringify({energy, seconds:this.buffer.duration})
-      }
-      return start.apply(this,args)
-    }
-  })
+  await traceAudio(page)
   await page.setViewportSize({width:1194,height:834})
   await page.goto('/')
   await page.waitForFunction(() => document.querySelector('canvas')?.width === 1080)
@@ -102,12 +88,12 @@ test('chord playback, shared fingers, sound and loop', async ({page},info) => {
   await page.getByRole('button',{name:'G6',exact:true}).click()
   await page.getByRole('button',{name:'上一拍'}).click()
   await page.getByRole('button',{name:'循环示范'}).click()
-  await expect(page.getByRole('status')).toContainText('G6')
+  await expect(page.getByRole('status')).toContainText('G6',{timeout:6500})
   await expect(pads).toHaveCount(2)
-  const audio = JSON.parse((await page.locator('body').getAttribute('data-render'))!)
-  expect(audio.seconds).toBeCloseTo(12)
-  expect(Math.min(...audio.energy)).toBeGreaterThan(.00001)
-  await expect(page.getByRole('status')).toContainText('第 1 小节',{timeout:5500})
+  await expect(page.getByRole('status')).toContainText('第 1 小节',{timeout:6500})
+  const notes = (await audioEvents(page)).filter(e=>e.duration > 1)
+  expect(notes.length).toBeGreaterThanOrEqual(12)
+  expect(notes.every(n=>n.peak>.01)).toBe(true)
   await page.getByRole('button',{name:'暂停示范'}).click()
   await expect(pads).toHaveCount(3)
 })
@@ -124,11 +110,11 @@ test('mobile tempo, cancellable count-in and one-bar repeat', async ({page}, inf
   await expect(page.locator('#practice')).toBeInViewport({ratio:1})
   await page.screenshot({path:info.outputPath('tempo.png')})
   await button('完成').click()
-  await expect(button('速度与循环')).toContainText('160 BPM')
+  await expect(button('速度与循环')).toContainText('120 BPM')
   await button('循环示范').click()
   await expect(button('速度与循环')).toContainText('预备')
   await button('暂停示范').click()
-  await expect(button('速度与循环')).toContainText('160 BPM')
+  await expect(button('速度与循环')).toContainText('120 BPM')
   await button('G6').click()
   await button('循环示范').click()
   const status = page.getByRole('status')
@@ -144,17 +130,7 @@ test('mobile tempo, cancellable count-in and one-bar repeat', async ({page}, inf
 })
 
 test('metronome shares playback offset and supports live volume changes', async ({page},info) => {
-  await page.addInitScript(() => {
-    const original = AudioBufferSourceNode.prototype.start
-    AudioBufferSourceNode.prototype.start = function(...args: Parameters<typeof original>) {
-      if (this.loop) {
-        const starts = JSON.parse(document.body.dataset.starts ?? '[]')
-        starts.push([args[0],args[1],this.buffer?.length])
-        document.body.dataset.starts = JSON.stringify(starts)
-      }
-      return original.apply(this,args)
-    }
-  })
+  await traceAudio(page)
   await page.setViewportSize({width:390,height:844})
   await page.goto('/')
   const button = (name:string) => page.getByRole('button',{name,exact:true})
@@ -162,6 +138,7 @@ test('metronome shares playback offset and supports live volume changes', async 
   await button('速度与循环').click()
   const tick = page.getByRole('checkbox',{name:'节拍器',exact:true})
   await tick.check()
+  await page.getByLabel('播放前预备 4 拍').uncheck()
   await page.screenshot({path:info.outputPath('metronome.png')})
   await button('完成').click()
   await button('循环示范').click()
@@ -173,10 +150,11 @@ test('metronome shares playback offset and supports live volume changes', async 
   await expect(page.locator('.pulses')).toHaveCount(0)
   await button('完成').click()
   await button('暂停示范').click()
-  const starts = JSON.parse((await page.locator('body').getAttribute('data-starts'))!)
-  expect(starts).toHaveLength(2)
-  expect(starts[0]).toEqual(starts[1])
-  expect(starts[0][1]).toBeCloseTo(.75)
+  const starts = await audioEvents(page)
+  const click = starts.find(s=>s.duration<.1)!
+  const guitar = starts.find(s=>s.duration>1 && s.at>=click.at)!
+  expect(click.at).toBe(guitar.at)
+  expect(click.peak).toBeGreaterThan(.1)
 })
 
 test('rapid chord changes land on the last fingering', async ({page}) => {
@@ -189,5 +167,126 @@ test('rapid chord changes land on the last fingering', async ({page}) => {
   await expect(page.locator('.hand span:visible')).toHaveText(['1','2','3'])
   await expect(page.locator('.hand span').nth(2)).toHaveCSS('opacity','1')
   await expect(page.locator('.hand')).toHaveAttribute('aria-label',/3 指按 3 弦 2 品/)
-  await expect(page.locator('.hand span').nth(2)).toHaveAttribute('style',/left: 54.78/)
+  const x = await page.locator('.hand span').nth(2).evaluate(el=>parseFloat(el.style.left))
+  expect(x).toBeGreaterThan(54)
+  expect(x).toBeLessThan(56)
+})
+
+
+type Attack = {at:number,duration:number,peak:number}
+async function traceAudio(page:import('@playwright/test').Page) {
+  await page.addInitScript(()=>{
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function(...args:Parameters<typeof start>) {
+      if (this.buffer) {
+        const events = JSON.parse(document.body.dataset.events ?? '[]')
+        events.push({at:args[0],duration:this.buffer.duration,peak:Math.max(...this.buffer.getChannelData(0).slice(0,3000))})
+        document.body.dataset.events = JSON.stringify(events)
+      }
+      return start.apply(this,args)
+    }
+  })
+}
+async function audioEvents(page:import('@playwright/test').Page):Promise<Attack[]> {
+  return JSON.parse(await page.locator('body').getAttribute('data-events') ?? '[]')
+}
+
+test('rotation, keyboard, live speed and fractional resume',async({page},info)=>{
+  await traceAudio(page)
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/')
+  const button = (name:string)=>page.getByRole('button',{name,exact:true})
+  await button('空弦练习').click()
+  await button('速度与循环').click()
+  await page.getByLabel('播放前预备 4 拍').uncheck()
+  await button('完成').click()
+  await page.keyboard.press('Space')
+  await expect(page.locator('[aria-current=step]')).toHaveAttribute('data-bar','1')
+  await page.waitForTimeout(250)
+  await page.keyboard.press('Space')
+  await expect(button('循环示范')).toBeVisible()
+  const before = (await audioEvents(page)).length
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(100)
+  expect(await audioEvents(page)).toHaveLength(before)
+  await button('速度与循环').click()
+  await button('0.5×').click()
+  await button('完成').click()
+  await expect(button('暂停示范')).toBeVisible()
+  await expect(page.locator('[aria-current=step]')).toHaveAttribute('aria-label',/第 2 拍/)
+  await page.setViewportSize({width:844,height:390})
+  await expect(page.locator('[aria-current=step]')).toHaveAttribute('aria-label',/第 2 拍/)
+  await expect(page.locator('nav')).toBeInViewport({ratio:1})
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('[aria-current=step]')).toHaveAttribute('aria-label',/第 5 拍/)
+  await page.keyboard.press('Home')
+  await expect(page.locator('[aria-current=step]')).toHaveAttribute('aria-label',/第 1 拍/)
+  await button('和弦练习').click()
+  await expect(page.locator('nav')).toBeInViewport({ratio:1})
+  await page.waitForSelector('canvas')
+  await page.screenshot({path:info.outputPath('compact.png')})
+})
+
+test('drag a loop while playing and keep it when changing exercise',async({page})=>{
+  await page.goto('/')
+  const button = (name:string)=>page.getByRole('button',{name,exact:true})
+  await button('空弦练习').click()
+  await button('循环示范').click()
+  await expect(button('速度与循环')).toContainText('预备')
+  await button('第 5 拍，第 2 弦').dragTo(button('第 8 拍，第 3 弦'))
+  await expect(button('循环示范')).toBeVisible()
+  await expect(button('速度与循环')).toContainText('2–2')
+  await button('和弦练习').click()
+  await expect(page.getByRole('status')).toContainText('Am')
+  await expect(button('速度与循环')).toContainText('2–2')
+})
+
+test('half-speed presets, audible attack spacing across loop and production boundary',async({page})=>{
+  await traceAudio(page)
+  await page.goto('/')
+  const button = (name:string)=>page.getByRole('button',{name,exact:true})
+  await button('空弦练习').click()
+  await button('速度与循环').click()
+  await page.getByLabel('播放前预备 4 拍').uncheck()
+  await button('0.5×').click()
+  await expect(button('速度与循环')).toContainText('40 BPM')
+  await button('1.5×').click()
+  await page.getByLabel('结束小节').selectOption('1')
+  await button('完成').click()
+  await button('循环示范').click()
+  await expect.poll(async()=> (await audioEvents(page)).filter(a=>a.duration>1).length).toBeGreaterThanOrEqual(9)
+  await button('暂停示范').click()
+  const events = await audioEvents(page)
+  const notes = events.filter(e=>e.duration>1)
+  for (const [i,n] of notes.entries()) {
+    expect(n.at-notes[0]!.at).toBeCloseTo(i*.5,5)
+    expect(n.peak).toBeGreaterThan(.01)
+  }
+  await button('显示设置').click()
+  await expect(page.locator('.simulate')).toHaveCount(0)
+})
+
+test('compact landscape and portrait controls fit without scrolling',async({page})=>{
+  await page.goto('/')
+  for (const [width,height] of [[1194,834],[390,844],[844,390],[667,375],[568,320]] as const) {
+    await page.setViewportSize({width,height})
+    for (const q of ['.play','.tempo','.rewind','nav','.paper']) {
+      const control = page.locator(q)
+      await expect(control).toBeInViewport({ratio:.99,timeout:1200})
+      const box = (await control.boundingBox())!
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.width).toBeGreaterThanOrEqual(44)
+    }
+  }
+})
+
+test('device change pauses playback and requires a new gesture',async({page})=>{
+  await page.goto('/')
+  await page.locator('.play').click()
+  await expect(page.locator('.tempo')).toContainText('预备')
+  await page.evaluate(()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
+  await expect(page.locator('.tempo')).toContainText('点播放继续')
+  await expect(page.locator('.play')).toHaveAttribute('aria-label','循环示范')
+  await page.locator('.play').click()
+  await expect(page.locator('.tempo')).toContainText('预备')
 })

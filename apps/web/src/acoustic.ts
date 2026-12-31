@@ -1,4 +1,4 @@
-import { frequencyHz } from '@guitar/core'
+import { frequencyHz, type Cue, type Output, type PracticeScore } from '@guitar/core'
 import { duration as defaultDuration, pitch, type Step, type Stroke } from './exercise'
 
 // A plucked string has two slightly detuned vibration planes. Higher modes
@@ -84,92 +84,170 @@ export function renderClicks(length: number, beats: number, rate: number) {
   return pcm
 }
 
-type Pulse = { source: AudioBufferSourceNode, level: GainNode }
+type Voice = {
+  source: AudioBufferSourceNode
+  envelope: GainNode
+  time: number
+  string: number
+  volume: number
+  attack: number
+  end: number
+}
 
-export class GuitarPlayer {
-  readonly clock = new AudioContext()
-  private cache = new WeakMap<Step[],{ buffer: AudioBuffer, duration: number }>()
-  private current?: { source: AudioBufferSourceNode, gain: GainNode, clicks: OscillatorNode[], pulse?: Pulse }
+export class GuitarPlayer implements Output {
+  private context?: AudioContext
+  private master?: GainNode
+  private clickGain?: GainNode
+  private buffers = new Map<number,AudioBuffer>()
+  private voices = new Set<Voice>()
+  private muted = false
+  private level = 0
   private request = 0
+  score!: PracticeScore
+  private solo = false
+  set rhythmOnly(value: boolean) {
+    this.solo = value
+    if (value) this.silenceStrings()
+  }
+  private silenceStrings() {
+    for (const v of this.voices) {
+      if (!v.string || v.end<=this.currentTime) continue
+      if (v.time>=this.currentTime) v.source.stop(this.currentTime)
+      else this.release(v,Math.min(v.end,this.currentTime+.012))
+    }
+  }
 
-  stop() {
+  get sampleRate() { return this.context?.sampleRate ?? 0 }
+  get pending() { return [...this.voices].filter(v=>v.time>this.currentTime).length }
+  get currentTime() { return this.context?.currentTime ?? 0 }
+  get suspended() { return this.context?.state !== 'running' }
+  get displayTime() {
+    const stamp = this.context?.getOutputTimestamp?.()
+    const time = stamp?.contextTime && stamp.performanceTime && stamp.contextTime+(performance.now()-stamp.performanceTime)/1000
+    return time && time <= this.currentTime && this.currentTime-time < .5 ? time : this.currentTime
+  }
+
+  async resume() {
+    if (!this.context) {
+      const ctx = this.context = new AudioContext()
+      this.master = ctx.createGain()
+      this.master.gain.value = this.muted ? 0 : 1
+      this.master.connect(ctx.destination)
+      this.clickGain = ctx.createGain()
+      this.clickGain.gain.value = this.level
+      this.clickGain.connect(this.master)
+    }
+    const promise = this.context.resume()
+    for (const target of this.score.targets) for (const note of target.notes) this.buffer(note)
+    this.buffer(0)
+    this.buffer(1)
+    await promise
+  }
+
+  private buffer(value: Stroke | number) {
+    const key = typeof value === 'number' ? value : pitch(value)
+    const cached = this.buffers.get(key)
+    if (cached) return cached
+    const ctx = this.context!
+    const rate = ctx.sampleRate
+    let samples: Float32Array<ArrayBuffer>
+    if (typeof value === 'number') {
+      const length = Math.ceil(rate*.07)
+      samples = renderClicks(2*length,2,rate).slice(value*length,(value+1)*length)
+    } else {
+      samples = stringVoice(value,rate)
+    }
+    const buffer = ctx.createBuffer(1,samples.length,rate)
+    buffer.copyToChannel(samples,0)
+    this.buffers.set(key,buffer)
+    return buffer
+  }
+
+  private release(v: Voice, end: number) {
+    const now = this.currentTime
+    const gain = v.envelope.gain
+    v.end = end
+    gain.cancelScheduledValues(now)
+    gain.setValueAtTime(v.volume,Math.max(now,end-.025))
+    gain.linearRampToValueAtTime(0,end)
+    v.source.stop(end)
+  }
+
+  private sound(value: Stroke | number, time: number, volume: number, end: number, pulse = false, attack = time) {
+    const ctx = this.context!
+    const source = ctx.createBufferSource()
+    source.buffer = this.buffer(value)
+    const envelope = ctx.createGain()
+    envelope.gain.value = volume
+    source.connect(envelope).connect(pulse ? this.clickGain! : this.master!)
+    const string = typeof value === 'number' ? 0 : value.string
+    const voice = {source,envelope,time,string,volume,end,attack}
+    for (const old of this.voices) {
+      if (string && old.string === string && old.end > time && old.time < time)
+        this.release(old,time)
+    }
+    this.voices.add(voice)
+    source.onended = () => {
+      this.voices.delete(voice)
+      source.disconnect()
+      envelope.disconnect()
+    }
+    source.start(time)
+    this.release(voice,end)
+  }
+
+  schedule({beat,time,end,countIn}: Cue) {
+    this.sound(beat%4 ? 1 : 0,time,1,time+.07,!countIn)
+    if (countIn || this.solo) return
+    for (const v of this.voices) {
+      if (v.string && v.end>end && v.time<end) this.release(v,end)
+    }
+    const target = this.score.targets[beat]!
+    if (target.grade === 'rest' || target.chordLabel && beat%4 === 0) {
+      for (const old of this.voices)
+        if (old.string && old.time < time && old.end > time) this.release(old,time)
+    }
+    this.pluck(target.notes.filter(n=>!n.tieIn),time,end,beat%4===3)
+  }
+
+  private pluck(notes: Stroke[], time: number, end: number, up: boolean) {
+    notes.forEach((note,i)=>{
+      const onset = time+i*(up ? .012:.017)
+      const volume = notes.length===1 ? .54 : (up ? .22:.28)*(1-i*.045)
+      if (onset < end) this.sound(note,onset,volume,Math.min(end,onset+2.4),false,time)
+    })
+  }
+
+  async audition(notes: Stroke[]) {
+    const token = ++this.request
+    await this.resume()
+    if (token !== this.request) return
+    this.pluck(notes,this.currentTime+.01,this.currentTime+.85,false)
+  }
+
+  cancel(keepRinging: boolean) {
     this.request++
-    if (!this.current) return
-    const { source, gain } = this.current
-    const now = this.clock.currentTime
-    gain.gain.cancelScheduledValues(now)
-    gain.gain.setTargetAtTime(0,now,.006)
-    source.stop(now+.035)
-    this.current.pulse?.source.stop(now+.035)
-    for (const click of this.current.clicks) click.stop(now+.035)
-    delete this.current
+    const now = this.currentTime
+    for (const v of this.voices) {
+      if (keepRinging && v.attack < now) continue
+      if (v.time >= now) {
+        v.source.stop(now)
+        this.voices.delete(v)
+      } else if (!keepRinging && v.end > now) {
+        this.release(v,Math.min(v.end,now+.012))
+      }
+    }
   }
 
   metronome(level: number) {
-    this.current?.pulse?.level.gain.setTargetAtTime(level,this.clock.currentTime,.005)
+    this.level = level
+    this.clickGain?.gain.setTargetAtTime(level,this.currentTime,.005)
   }
 
   volume(muted: boolean) {
-    this.current?.gain.gain.setTargetAtTime(muted ? 0 : 1, this.clock.currentTime, .012)
+    this.muted = muted
+    this.master?.gain.setTargetAtTime(muted ? 0 : 1,this.currentTime,.012)
   }
 
-  async start(steps: Step[], first: number, loop: boolean, muted = false, duration = defaultDuration, count = 0, level = 0) {
-    this.stop()
-    const token = this.request
-    await this.clock.resume()
-    if (token !== this.request) return
-    const cached = this.cache.get(steps)
-    let buffer = cached?.buffer
-    if (!buffer || cached?.duration !== duration) {
-      const samples = render(steps,this.clock.sampleRate,duration)
-      buffer = this.clock.createBuffer(1,samples.length,this.clock.sampleRate)
-      buffer.copyToChannel(samples,0)
-      this.cache.set(steps,{buffer,duration})
-    }
-    const source = this.clock.createBufferSource()
-    source.buffer = buffer
-    source.loop = loop
-    const gain = this.clock.createGain()
-    source.connect(gain).connect(this.clock.destination)
-    source.onended = () => {
-      source.disconnect()
-      gain.disconnect()
-      if (this.current?.source === source) delete this.current
-    }
-    // Use the rounded buffer length for the display clock too.
-    const period = buffer.duration / steps.length
-    let pulse: Pulse | undefined
-    if (loop) {
-      const tick = this.clock.createBufferSource()
-      tick.buffer = this.clock.createBuffer(1,buffer.length,buffer.sampleRate)
-      tick.buffer.copyToChannel(renderClicks(buffer.length,steps.length,buffer.sampleRate),0)
-      tick.loop = true
-      const volume = this.clock.createGain()
-      volume.gain.value = level
-      tick.connect(volume).connect(gain)
-      tick.onended = () => { tick.disconnect(); volume.disconnect() }
-      pulse = { source:tick, level:volume }
-    }
-    const cue = this.clock.currentTime + .035
-    const start = cue + count * period
-    const clicks: OscillatorNode[] = []
-    this.current = { source,gain,clicks, ...(pulse && { pulse }) }
-    gain.gain.value = muted ? 0 : 1
-    for (let i = 0; i < count; i++) {
-      const time = cue + i * period
-      const click = this.clock.createOscillator()
-      const envelope = this.clock.createGain()
-      click.frequency.value = i === 0 ? 1320 : 880
-      envelope.gain.setValueAtTime(0,time)
-      envelope.gain.linearRampToValueAtTime(.22,time+.002)
-      envelope.gain.exponentialRampToValueAtTime(.0001,time+.06)
-      click.connect(envelope).connect(gain)
-      click.start(time)
-      click.stop(time+.065)
-      clicks.push(click)
-    }
-    pulse?.source.start(start,first*period)
-    source.start(start,first*period)
-    return { start, period }
-  }
+  dispose() { this.cancel(false); void this.context?.close() }
 }

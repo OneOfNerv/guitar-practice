@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { render, renderClicks } from '../src/acoustic'
 import { chords, harmony, pitch, duration, lessons } from '../src/exercise'
-import { targets, interpolate, transitionSeconds } from '../src/pose'
+import { targets, interpolate, transitionSeconds, fretWire, contactX } from '../src/pose'
 
 describe('chord practice', () => {
   it('strums the voiced strings only, in picking order', () => {
@@ -81,4 +81,22 @@ it.each([40,85,160])('places accented clicks at the rounded sample offsets for %
   })
   expect(peaks[0]).toBeGreaterThan(peaks[1]!*1.3)
   expect(peaks.slice(4)).toEqual(peaks.slice(0,4))
+})
+
+it('keeps fingertips apart while anchoring contacts in their frets',()=>{
+  for (let fret=1;fret<=12;fret++) {
+    expect(contactX(fret)).toBeGreaterThan(fretWire(fret-1))
+    expect(contactX(fret)).toBeLessThan(fretWire(fret))
+  }
+  expect(fretWire(12)-fretWire(0)).toBeCloseTo(1750)
+  for (const from of chords) for (const to of chords) {
+    const a = targets(from.grip), b = targets(to.grip)
+    for (let f=0;f<=30;f++) {
+      const pose = interpolate(a,b,f/30)
+      pose.pads.forEach((p,i)=>{
+        for (const q of pose.pads.slice(i+1))
+          expect(Math.hypot(p.x-q.x,p.y-q.y,p.lift-q.lift)).toBeGreaterThan(71.99)
+      })
+    }
+  }
 })

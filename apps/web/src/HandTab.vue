@@ -2,8 +2,45 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import type { Step } from './exercise'
 
-const props = defineProps<{ steps: Step[], beat: number, begin: number, end: number }>()
-defineEmits<{ select: [index: number] }>()
+const props = defineProps<{ steps: Step[], beat: number, begin: number, end: number, a: number, b: number }>()
+const emit = defineEmits<{ select: [index: number], range:[a:number,b:number], dragStart:[] }>()
+const drag = ref<{x:number,first:number,last:number,id:number,active:boolean}>()
+let suppress = false
+function startDrag(e: PointerEvent,index: number) {
+  if (!e.isPrimary || e.button!==0) return
+  suppress = false
+  const first = Math.floor(index/4)+1
+  drag.value = {x:e.clientX,first,last:first,id:e.pointerId,active:false}
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+}
+function moveDrag(e: PointerEvent) {
+  const d = drag.value
+  if (!d || d.id!==e.pointerId) return
+  if (!d.active) {
+    if (Math.abs(e.clientX-d.x)<7) return
+    d.active = true
+    // Capture on the stable track before the playing range expands on pause.
+    track.value?.setPointerCapture(e.pointerId)
+    emit('dragStart')
+  }
+  const el = document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-bar]')
+  if (el) d.last = Number(el.dataset.bar)
+}
+function endDrag(e: PointerEvent) {
+  const d = drag.value
+  if (!d || d.id!==e.pointerId) return
+  drag.value = undefined
+  if (d.active) {
+    suppress = true
+    emit('range',Math.min(d.first,d.last),Math.max(d.first,d.last))
+  }
+}
+function selected(index:number) {
+  const d = drag.value
+  const bar = Math.floor(index/4)+1
+  return d?.active ? bar>=Math.min(d.first,d.last) && bar<=Math.max(d.first,d.last)
+    : (props.a!==1 || props.b*4!==props.steps.length) && bar>=props.a && bar<=props.b
+}
 const harmony = computed(() => !!props.steps[0]?.name)
 const columns = computed(() => {
   const steps = props.steps
@@ -16,13 +53,15 @@ const columns = computed(() => {
   })
 })
 const track = ref<HTMLElement>()
+let last = props.beat
 function move(position: number) {
+  last = position
   if (!track.value) return
   const offset = matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.floor(position) : position
   track.value.style.transform = harmony.value ? 'translateX('+(-12.5*(offset-props.begin+1))+'%)' : ''
 }
 onMounted(() => move(props.beat))
-watch(() => [props.steps,props.beat,props.begin,props.end], () => move(props.beat))
+watch(() => [props.steps,props.beat,props.begin,props.end], () => move(Math.floor(last)===props.beat ? last : props.beat))
 defineExpose({move})
 
 // Ink paths for the four handwritten beat numbers.
@@ -48,13 +87,15 @@ const digits = [
         <path v-if="!harmony" d="M799 0 L798 100" stroke-width="4"/>
       </svg>
       <div class="window">
-        <div ref="track" class="track">
+        <div ref="track" class="track" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="drag=undefined">
           <button v-for="({step,index},i) in columns" :key="i"
-            :class="{ bar:harmony && index%4===0, outside: index<begin || index>=end }"
+            :class="{ bar:harmony && index%4===0, chosen:selected(index), outside: index<begin || index>=end }"
             :aria-current="beat===index && (!harmony || i===index-begin+3) ? 'step' : undefined"
             :aria-label="harmony ? step.name+' 第 '+(index%4+1)+' 拍' : '第 '+ (index+1) +' 拍，第 '+step.strokes[0]!.string+' 弦'"
             :tabindex="harmony && (i<3 || i>=end-begin+3) ? -1 : 0"
-            @click="$emit('select',index)">
+            :data-bar="Math.floor(index/4)+1"
+            @pointerdown="startDrag($event,index)"
+            @click="!suppress || !$event.detail ? emit('select',index) : undefined">
             <b v-if="harmony && index%4===0">{{ step.name }}</b>
             <span v-for="note in step.strokes" :key="note.string"
               :style="{ top: (note.string-1)*20+'%', rotate: (i%3-1)*5+'deg' }">
@@ -130,5 +171,15 @@ button:hover { color: var(--blue) }
   .scrolling span, .scrolling button[aria-current] span { width: 17px; height: 17px }
   .scrolling span svg { width: 12px }
   .bar b { font-size: 17px; top: -33px }
+}
+.track button { touch-action: pan-y; user-select: none; -webkit-user-select: none }
+.track button.chosen { box-shadow: inset 0 -3px #2384e8; background-color: #208eff12 }
+@media (max-height: 560px) and (orientation:landscape) {
+  .paper { height: clamp(130px,41svh,200px); border-radius: 18px }
+  .staff { margin: 0; height: 52% }
+  .bar b { top: -25px; font-size: 15px }
+  .digit,.scrolling .digit { top: calc(100% + 19px); width: 11px }
+  .scrolling span,.scrolling button[aria-current] span { width: 14px; height: 14px }
+  .scrolling span svg { width: 10px }
 }
 </style>
