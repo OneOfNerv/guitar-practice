@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onUnmounted,ref,watch} from 'vue'
+import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import type {Action,PickingFinger} from './picking'
 import {names} from './picking'
 
@@ -28,7 +28,7 @@ function strike(slow=false){
 watch(()=>[props.action,props.running,props.cycle] as const,()=>{
   if(props.running)strike()
 })
-onUnmounted(stop)
+
 defineExpose({strike,stop})
 
 const y=(s:number)=>20+(6-s)*28
@@ -40,27 +40,38 @@ const sweep=computed(()=>{
   const travel=p<.5?2*p:1-Math.sin((p-.5)*Math.PI)**2
   return Math.min(165,Math.max(15,first+travel*(last-first+(direction==='up'?-16:16))))
 })
-const digits:[PickingFinger,number,number,number][]=[
-  ['C',236,235,1],['A',207,196,1],['M',177,155,2],['I',148,116,3],['P',128,70,5]
+const digits:[PickingFinger,number,number][]=[
+  ['C',194,144],['A',160,147],['M',130,127],['I',104,99],['P',74,51]
 ]
-const wrist=computed(()=>sweep.value?(sweep.value-90)*.56:0)
-const fingers=computed(()=>digits.map(([finger,base,tip,rest])=>{
+const wrist=computed(()=>sweep.value?(sweep.value-104)*.67:0)
+const fingers=computed(()=>digits.map(([finger,tip,rest])=>{
   const contact=props.action.contacts.find(c=>c.finger===finger)
   const active=!!contact
   const thumb=finger==='P'
-  const p=phase.value
-  // Flex toward the palm after release, then return to the contact point.
-  const flex=active?Math.sin(Math.PI*Math.sqrt(p))**2:0
-  const x=tip+flex*(thumb?-9:14)
-  const end=active && sweep.value?sweep.value-wrist.value:y(contact?.string??rest)
-  const fy=end+(active?0:finger==='C'?-33:-14)+(sweep.value?0:flex*(thumb?21:-26))
-  const root=thumb?13:40
-  const jointX=thumb?base-34:base+8+12*flex
-  const jointY=thumb?Math.max(14,fy*.62):root+(fy-root)*.55
-  const path='M'+base+' '+root+' Q'+(base+(thumb?-10:8))+' '+(root+8)+' '+jointX+' '+jointY+
-    ' Q'+(thumb?x+13:jointX-6)+' '+(fy+(thumb?-4:4))+' '+x+' '+fy
-  return {finger,path,x,fy,active,width:thumb?33:finger==='C'?21:27}
+  const flex=active?Math.sin(Math.PI*Math.sqrt(phase.value))**2:0
+  const end=active && sweep.value?sweep.value-wrist.value:contact?y(contact.string):rest
+  const curl=sweep.value && !active && !thumb?15:0
+  const x=tip+(sweep.value?curl: flex*(thumb?-6:13))
+  const fy=end-curl+(sweep.value?0:flex*(thumb?19:-22))
+  return {finger,x,fy,active,lift:active?flex*14:12+curl}
 }))
+const canvas=ref<HTMLCanvasElement>()
+let hand:ReturnType<typeof import('./hand').createPickingHand>|undefined
+function draw(){hand?.pose(fingers.value,wrist.value)}
+watch([fingers,wrist],draw)
+onMounted(async()=>{
+  try{
+    const {createPickingHand}=await import('./hand')
+    if(!canvas.value)return
+    hand=createPickingHand(canvas.value)
+    draw()
+  }catch{
+    // Keep the string highlights and contact markers available without WebGL.
+    hand?.dispose()
+    hand=undefined
+  }
+})
+onUnmounted(()=>{stop();hand?.dispose()})
 const label=computed(()=>props.action.direction || props.action.label.startsWith('闷拨')?props.action.label:props.action.contacts.map(c=>
   c.finger+' '+names[c.finger]+'拨 '+c.string+' 弦').join('、')||props.action.label)
 const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
@@ -70,13 +81,11 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
   <button class="picking" :title="label+' · 点击慢看拨弦'" :aria-label="'右手拨弦示范 · '+label+' · 慢看拨弦'"
     :disabled="!action.contacts.length" @click="$emit('replay')">
     <span class="heading">右手{{ action.source }}<small v-if="action.contacts.length">慢看<span>拨弦</span></small></span>
-    <svg viewBox="0 0 282 180" aria-hidden="true" :class="{flipped:mirror}">
+    <div class="soundhole" aria-hidden="true" :class="{flipped:mirror}">
+    <svg viewBox="0 0 282 180">
       <defs>
         <linearGradient id="spruce" x2="1" y2=".3">
           <stop stop-color="#8f4218"/><stop offset=".5" stop-color="#efb76d"/><stop offset="1" stop-color="#ba6227"/>
-        </linearGradient>
-        <linearGradient id="palm" x1="0" x2=".75" y1="1" y2="0">
-          <stop stop-color="#1666c0"/><stop offset=".52" stop-color="#55aaff"/><stop offset="1" stop-color="#b3e5ff"/>
         </linearGradient>
         <pattern id="grain" width="45" height="12" patternUnits="userSpaceOnUse">
           <path d="M0 2Q31 4 45 2M0 9Q15 7 45 9" fill="none" stroke="#753807" opacity=".15"/>
@@ -95,13 +104,11 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
         <circle cx="18" r="12" :fill="hit(s)?'#0573df':'#382719'"/>
         <text :transform="mirror?'translate(36 0) scale(-1 1)':undefined" x="18" y="6">{{ s }}</text>
       </g>
-      <g stroke-linecap="round" stroke-linejoin="round" :transform="'translate(0 '+wrist+')'">
-        <path v-for="d in fingers" :key="d.finger" :d="d.path" stroke="#113d78" :stroke-width="d.width+4" opacity=".62"/>
-        <path d="M156 -70L128 -10Q109 15 122 40Q141 59 197 61Q257 69 271 -10L284 -70Z" fill="url(#palm)"/>
+    </svg>
+    <canvas ref="canvas"/>
+    <svg viewBox="0 0 282 180">
+      <g :transform="'translate(0 '+wrist+')'">
         <g v-for="d in fingers" :key="d.finger" :data-finger="d.finger" :data-active="d.active">
-          <path :d="d.path" stroke="#2075cf" :stroke-width="d.width"/>
-          <path :d="d.path" stroke="#57a7fa" :stroke-width="d.width*.81" transform="translate(-1 -2)"/>
-          <path :d="d.path" stroke="#96d9ff" :stroke-width="d.width*.36" transform="translate(-3 -3)" opacity=".7"/>
           <g v-if="d.active" :transform="'translate('+d.x+' '+d.fy+')'+(mirror?' scale(-1 1)':'')">
             <circle r="14" fill="#005ac5" stroke="white" stroke-width="2"/>
             <text y="6">{{ action.direction?(action.direction==='up'?'↑':'↓'):d.finger }}</text>
@@ -109,6 +116,7 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
         </g>
       </g>
     </svg>
+    </div>
     <span class="action">{{ action.label }}</span>
   </button>
 </template>
@@ -122,19 +130,21 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
 .heading{display:flex;align-items:center;justify-content:space-between;width:100%;color:#345777}
 small{color:#1264be;font-size:12px}
 .action{color:#0058b7}
-.picking svg{display:block;width:100%;height:auto;min-height:0;max-height:100%;border-radius:12px;stroke:none;overflow:hidden}
+.soundhole{position:relative;width:100%;min-height:0;aspect-ratio:282/180;border-radius:12px;overflow:hidden}
+.picking svg,canvas{position:absolute;inset:0;width:100%;height:100%;stroke:none}
+canvas{object-fit:contain;opacity:.77;filter:drop-shadow(0 3px 4px #04265a77)}
 .flipped{transform:scaleX(-1)}
 text{fill:white;font:700 18px system-ui;text-anchor:middle}
 @media(max-width:720px), (max-height:560px){
   .picking{gap:3px;padding:5px;width:31%;height:auto;max-height:96%;border-radius:14px}
   .heading,.action{font-size:11px;justify-content:center}
-  .picking svg{border-radius:9px}
+  .soundhole{border-radius:9px}
   small{font-size:10px;margin-left:6px}
   small span{display:none}
 }
 @media(max-height:560px) and (orientation:landscape){
-  .picking{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 1fr;height:94%;width:30%;gap:2px}
-  .picking svg{grid-row:1/3;grid-column:1}
+  .picking{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:repeat(2,minmax(0,1fr));height:94%;width:30%;gap:2px}
+  .soundhole{grid-row:1/3;grid-column:1;height:100%;min-width:0;aspect-ratio:auto}
   .heading{align-self:end}
   small{display:none}
   .action{align-self:start}

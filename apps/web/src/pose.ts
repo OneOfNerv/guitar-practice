@@ -24,7 +24,7 @@ export function targets(grip: Grip) {
   const pads = [1,2,3,4].map(finger => {
     const p = stops.find(s => s.finger === finger)
     return p ? { x:p.x,y:p.y,press:1,lift:0,barre:p.barreTo?p.y-centres[p.barreTo-1]!:0 } :
-      { x:centre + (finger-2.5)*124,y:[238,260,246,221][finger-1]! + roll*30,press:0,lift:38,barre:0 }
+      { x:centre + (finger-2.5)*124,y:[270,307,288,242][finger-1]! + roll*28,press:0,lift:64,barre:0 }
   })
   return separate({ centre,pads,roll })
 }
