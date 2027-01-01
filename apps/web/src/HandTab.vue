@@ -205,8 +205,8 @@ const digits = [
   border: 1px solid white;
   border-radius: 26px;
   background: linear-gradient(115deg,#fffefa,#fffcf4);
-  box-shadow: 0 16px 38px #37466115, 0 3px 5px #65584013;
-  color: #24314b;
+  box-shadow: 0 16px 38px #7f421015, 0 3px 5px #65584013;
+  color: var(--ink);
 }
 svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.6 }
 .clef { width: 10%; max-height: 70%; margin-right: 2%; stroke-width: 3.5 }
@@ -218,15 +218,15 @@ span, .digit { position: absolute; left: 50%; transform: translate(-50%,-50%) }
 span { display: grid; place-items: center; width: 28px; height: 28px; background: #fffdf7; border-radius: 50%; transform-origin: 0 0 }
 span svg { width: 19px; stroke-width: 3.1 }
 .digit { top: calc(100% + 36px); width: 14px; opacity: .68 }
-button[aria-current] { color: var(--blue); background: linear-gradient(90deg,transparent,#419bff1a,transparent) }
+button[aria-current] { color: var(--accent); background: linear-gradient(90deg,transparent,#ea81381a,transparent) }
 button[aria-current]::before {
   content: ''; position: absolute; inset: -16% auto auto 50%; height: 132%; width: 2px;
   background: currentColor; transform: translateX(-50%);
 }
-button[aria-current] span { width: 37px; height: 37px; color: white; background: var(--blue); box-shadow: 0 3px 8px #006aff3d }
+button[aria-current] span { width: 37px; height: 37px; color: white; background: var(--accent); box-shadow: 0 3px 8px #a34b173d }
 button[aria-current] .digit { opacity: 1; stroke-width: 3.6 }
 button.outside { opacity: .35 }
-button:hover { color: var(--blue) }
+button:hover { color: var(--accent) }
 @media (max-width: 640px) {
   .paper { height: clamp(180px, 26svh, 240px); border-radius: 20px }
   .clef { width: 12% }
@@ -241,7 +241,7 @@ button:hover { color: var(--blue) }
 .scrolling .staff { margin-bottom: 0 }
 .scrolling .staff::before {
   content: ''; position: absolute; top: -15%; bottom: -14%; width: 2px; left: 31.25%;
-  z-index: 1; background: #007aff; box-shadow: 0 0 8px #168dff66; pointer-events: none;
+  z-index: 1; background: var(--accent); box-shadow: 0 0 8px #b8521566; pointer-events: none;
 }
 .scrolling button[aria-current]::before { display: none }
 .scrolling .window { z-index: 2 }
@@ -257,14 +257,14 @@ button:hover { color: var(--blue) }
   .bar b { font-size: 17px; top: -33px }
 }
 .track button { touch-action: pan-y; user-select: none; -webkit-user-select: none }
-.track button.chosen { box-shadow: inset 0 -3px #2384e8; background-color: #208eff12 }
+.track button.chosen { box-shadow: inset 0 -3px var(--accent); background-color: #de6d1612 }
 .wide { overflow-x:auto; overflow-y:hidden; scrollbar-width:thin }
 .wide button { position:absolute; width:32px; transform:translateX(-50%); touch-action:auto }
 .wide button[aria-current]::before { display:none }
-.wide i { position:absolute; height:130%; top:-15%; width:2px; background:var(--blue); pointer-events:none }
+.wide i { position:absolute; height:130%; top:-15%; width:2px; background:var(--accent); pointer-events:none }
 .wide span { font:italic bold 16px Georgia,serif }
 .clef text { text-anchor:middle; font:bold 31px Georgia; fill:currentColor; stroke:none }
-em,small { position:absolute; left:50%; transform:translateX(-50%); top:calc(100% + min(2.8svh,23px)); font:italic 16px Georgia; color:#516078 }
+em,small { position:absolute; left:50%; transform:translateX(-50%); top:calc(100% + min(2.8svh,23px)); font:italic 16px Georgia; color:var(--muted) }
 em { font:bold 15px system-ui; color:#ac4214 }
 em.hit { color:#00714a }
 @media (max-height: 560px) and (orientation:landscape) {

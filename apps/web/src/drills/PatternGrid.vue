@@ -65,9 +65,9 @@ function remove(){
 </section>
 </template>
 <style scoped>
-section{color:#125490;font-size:14px}
+section{color:var(--accent);font-size:14px}
 button{border-radius:10px;background:#fffc;min-height:40px;color:inherit}
-button:hover{background:#cee5ff}
+button:hover{background:#ffd3a8}
 button:disabled{opacity:.45}
 .cells{display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:4px;margin:5px 0 12px}
 .cells button{padding:5px 0;font-weight:600}
@@ -76,10 +76,10 @@ button:disabled{opacity:.45}
 .actions b{margin-right:auto}
 .actions button{padding:0 10px}
 .neck{display:grid;grid-template-columns:repeat(6,1fr);align-items:center;text-align:center;gap:3px 0;margin-bottom:18px}
-.neck button{border-radius:0;border-right:2px solid #aec9e4;background:linear-gradient(transparent 48%,#bcd4ef 48% 52%,transparent 52%),#e1efff}
-.neck button:nth-child(6n+2){border-right:4px solid #7996b4;background:#fff;border-radius:9px 0 0 9px}
-.neck button:hover{background:#bedbfc}
-section button[aria-current],section button[aria-pressed=true]{background:#0869d9;color:white}
+.neck button{border-radius:0;border-right:2px solid var(--rule);background:linear-gradient(transparent 48%,var(--rule) 48% 52%,transparent 52%),var(--tint)}
+.neck button:nth-child(6n+2){border-right:4px solid #915029;background:#fff;border-radius:9px 0 0 9px}
+.neck button:hover{background:#ffd3a8}
+section button[aria-current],section button[aria-pressed=true]{background:var(--accent);color:white}
 @media(max-width:1050px){.cells{grid-template-columns:repeat(min(8,var(--count)),minmax(0,1fr))}}
 @media(max-width:550px){.cells{grid-template-columns:repeat(4,minmax(0,1fr))}.actions button{padding:0 7px;font-size:13px}}
 </style>

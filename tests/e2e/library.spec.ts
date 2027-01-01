@@ -95,7 +95,7 @@ test('song practice preserves track, bar, loop and speed across drills, center a
   await expect(button('节奏练习')).toHaveAttribute('aria-current','true')
   await expect(page.locator('.position-note')).toContainText('第 4 小节')
   await button('‹ 练习中心').click()
-  await page.getByRole('link',{name:'练习记录',exact:true}).click()
+  await page.getByRole('link',{name:'我的练习记录',exact:true}).click()
   await page.getByRole('link',{name:/Two strings · 和弦练习 · Lead/}).first().click()
   await expect(button('和弦练习')).toHaveAttribute('aria-current','true')
   await expect(page.getByLabel('速度与循环')).toContainText('2–4 · 0.5×')
@@ -191,7 +191,8 @@ test('import GP5, loop by bar, reopen without a file or parser and delete',async
   await page.getByText('‹ 返回曲库').click()
   page.once('dialog',d=>d.accept())
   await page.getByText('删除').click()
-  await expect(page.getByText(/已保存的曲谱 · 0/)).toBeVisible()
+  await expect(page.getByRole('heading',{name:'还没有曲谱'})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Two strings/})).toHaveCount(0)
 })
 test('selected track survives reload',async({page})=>{
   await page.goto('/?library')

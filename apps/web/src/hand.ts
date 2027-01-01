@@ -6,8 +6,8 @@ import type { Pose } from './pose'
 import { fretRig, pickRig, type Digit, type PickTip, type Rig } from './handRig'
 
 const tau=2*Math.PI
-const skin=new Color('#478ff5'), joint=new Color('#2870d4'), bed=new Color('#66b2ff')
-const edge=new Color('#b5e8ff'), fold=new Color('#113878')
+const skin=new Color('#eab789'), joint=new Color('#cb845f'), bed=new Color('#f6d3b0')
+const edge=new Color('#ffead1'), fold=new Color('#834733')
 const sides=32
 const vec=(x=0,y=0,z=0)=>new Vector3(x,y,z)
 
@@ -205,20 +205,20 @@ function model(canvas:HTMLCanvasElement,picking:boolean){
   camera.position.z=1200
   const scene=new Scene(),group=new Group()
   group.scale.y=-1
-  const material=new MeshPhongMaterial({vertexColors:true,specular:0x4d85bd,shininess:30})
-  const polish=new MeshPhongMaterial({vertexColors:true,specular:0xb5e8ff,shininess:34})
+  const material=new MeshPhongMaterial({vertexColors:true,specular:0x734321,shininess:30})
+  const polish=new MeshPhongMaterial({vertexColors:true,specular:0xffead1,shininess:34})
   material.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       if(vViewPosition.z>1200.0 && vViewPosition.y>209.0 && vViewPosition.y<529.0) discard;
       float edge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-      outgoingLight += vec3(0.19,0.47,0.79) * pow(edge, 2.65);
+      outgoingLight += vec3(0.48,0.25,0.10) * pow(edge, 2.65);
       #include <opaque_fragment>`)
   }
-  const key=new DirectionalLight(0xe5f5ff,2.3)
+  const key=new DirectionalLight(0xfff8eb,2.3)
   key.position.set(-4,6,5)
-  const rim=new DirectionalLight(0x96d9ff,1.02)
+  const rim=new DirectionalLight(0xffdfb6,1.02)
   rim.position.set(4,1,-2)
-  scene.add(group,key,rim,new HemisphereLight(0xd2eeff,0xa8caff,1.26))
+  scene.add(group,key,rim,new HemisphereLight(0xfff3e7,0xf9d5be,1.26))
   const wrist=picking?undefined:makeWrist(group,material)
   const fingers=Array.from({length:picking?5:4},()=>makeFinger(group,material,polish))
   return {
@@ -283,13 +283,13 @@ function projectPickingHand(canvas:HTMLCanvasElement){
         for(let i=0;i<3;i++){
           const segment=joints.slice(i,i+2)
           const width=radius*(2-i*.19)
-          stroke(segment,width,'#1d68bb')
-          stroke(segment,width*.85,'#559ef1',-1)
-          stroke(segment,width*.26,'#92d4ff',-width*.24)
+          stroke(segment,width,'#a26441')
+          stroke(segment,width*.85,'#e3ad7f',-1)
+          stroke(segment,width*.26,'#ffe0bc',-width*.24)
         }
       }
-      stroke(palm,109,'#478ff5')
-      stroke(fingers.slice(0,4).map(f=>f.joints[0]),32,'#478ff5')
+      stroke(palm,109,'#eab789')
+      stroke(fingers.slice(0,4).map(f=>f.joints[0]),32,'#eab789')
     },
     dispose(){ctx.clearRect(0,0,282,180)}
   }

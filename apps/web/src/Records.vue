@@ -20,16 +20,17 @@ const days=new Set(rows.value.map(r=>new Date(r.at).toDateString())).size
 </script>
 <template>
 <div class="tabs"><button v-for="(t,i) in ['练习概览','历史记录','我的录音']" :aria-pressed="tab===i" @click="tab=i">{{ t }}</button></div>
-<div class="panel">
-<template v-if="tab===0">
-<h2>{{ clock(total) }}</h2><p>累计练习 {{ days }} 天 · {{ rows.length }} 次 · 录音 {{ files.length }} 段</p>
-<h3>最近练习</h3>
-</template>
+<section v-if="tab===0" class="totals">
+  <img src="./assets/metronome.webp" alt="">
+  <div><h2>{{ clock(total) }}</h2><p>累计练习 {{ days }} 天 · {{ rows.length }} 次 · 录音 {{ files.length }} 段</p></div>
+</section>
+<div class="panel entries">
+<h3 v-if="tab===0">最近练习</h3>
 <template v-if="tab!==2">
 <p v-if="!rows.length">完成第一次练习后，可以在这里查看报告。</p>
 <a class="rowLink" v-for="r in rows.slice(0,tab?rows.length:5)" :key="r.id" :href="r.removed?undefined:resume(r)">
 <div><b>{{ r.title }}</b><small>{{ stamp(r.at) }} · {{ clock(r.seconds) }} · 第 {{ r.bar }} 小节</small>
-<small v-if="r.judged">跟练命中 {{ r.hits }} / {{ r.judged }}</small></div>{{ r.removed?'曲谱已移除':'继续 ›' }}</a>
+<small v-if="r.judged">跟练命中 {{ r.hits }} / {{ r.judged }}</small></div><span>{{ r.removed?'曲谱已移除':'继续 ›' }}</span></a>
 </template>
 <template v-else>
 <p v-if="!files.length">在练习工作台点击录音，停止后会自动保存在本机。</p>
@@ -40,3 +41,13 @@ const days=new Set(rows.value.map(r=>new Date(r.at).toDateString())).size
 </template>
 </div>
 </template>
+<style scoped>
+.totals{display:flex;gap:18px;align-items:center;padding:12px 4px 26px}
+.totals img{width:clamp(74px,22vw,112px);border-radius:50%}
+.totals h2{font-size:clamp(25px,7vw,34px);font-variant-numeric:tabular-nums}
+.totals p{margin:4px 0 0}
+.entries h3{margin:0 0 4px}
+.entries span{flex:none;color:var(--accent);font-size:14px}
+.entries button{min-height:44px;color:#9f321f}
+.entries audio{min-width:0}
+</style>

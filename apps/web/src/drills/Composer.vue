@@ -92,13 +92,13 @@ function launch(start=true){
 </template>
 <style scoped>
 .choices,.save{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
-.choices button,.choices input[type=text],select{border:1px solid white;background:#fffb;color:#125490;padding:10px 14px;border-radius:14px;font:inherit;width:auto;min-height:40px}
+.choices button,.choices input[type=text],select{border:1px solid white;background:#fffb;color:var(--accent);padding:10px 14px;border-radius:14px;font:inherit;width:auto;min-height:40px}
 .choices input[type=text]{flex:1;min-width:100px}
 label{gap:12px;font-size:14px}
 label input{width:124px}
-button:hover{color:#0072e1}
+button:hover{color:var(--accent)}
 .rowLink b{flex:1;min-width:120px}
-.save button:not(.primary),.rowLink button{color:#105cae;padding:8px 4px;min-height:40px}
+.save button:not(.primary),.rowLink button{color:var(--accent);padding:8px 4px;min-height:40px}
 .save button:disabled{opacity:.45}
 .rowLink button:last-child,[role=alert]{color:#ad3728}
 </style>

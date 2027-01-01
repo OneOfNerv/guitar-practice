@@ -54,10 +54,10 @@ const bars=computed(()=>{
   </article>
 </template>
 <style scoped>
-article { border-top:1px solid #ffffffaa; margin-top:18px; color:#28496c }
-h3,strong { color:#152741 }
+article { border-top:1px solid #ffffffaa; margin-top:18px; color:var(--ink) }
+h3,strong { color:var(--ink) }
 .group { margin:10px 0; background:#ffffff70; padding:12px; border-radius:14px }
 details { margin-top:12px; max-height:260px; overflow:auto }
 summary { cursor:pointer }
-button { background:#fff; border-radius:24px; padding:0 14px; margin:8px 6px 0 0; min-height:44px; color:#0758ab }
+button { background:#fff; border-radius:24px; padding:0 14px; margin:8px 6px 0 0; min-height:44px; color:var(--accent) }
 </style>

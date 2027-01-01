@@ -242,7 +242,7 @@ onUnmounted(()=>finish(''))
   </dialog>
 </template>
 <style scoped>
-.follow::backdrop { background:#173e672f }
+.follow::backdrop { background:#44210d50 }
 .live { padding-inline:20px; gap:8px }
 .live [role=status] { flex:1; min-width:0 }
 .live b { font-size:16px; margin:0 }
@@ -258,18 +258,18 @@ onUnmounted(()=>finish(''))
   .live [role=status] { flex:1 }
   .live b,.live small { display:block; font-size:11px }
 }
-.follow { background-color:#eaf4fffa; color:#152741; width:min(440px,94vw); max-height:90svh; overflow:auto; padding:clamp(14px,3vw,28px); border-radius:24px; font-size:14px; line-height:1.65 }
+.follow { background-color:var(--popover); color:var(--ink); width:min(440px,94vw); max-height:90svh; overflow:auto; padding:clamp(14px,3vw,28px); border-radius:24px; font-size:14px; line-height:1.65 }
 fieldset { border:0; margin:10px 0; padding:0; min-width:0 }
 .row { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap }
 .actions { justify-content:flex-start; margin-top:12px }
 h2 { margin:0; font-size:19px }
-small { display:block; font-size:13px; color:#395571 }
-button,select { background:#ffffffaa; min-height:40px; padding:0 12px; border-radius:24px; border:0; color:#14528e; font:inherit }
+small { display:block; font-size:13px; color:var(--muted) }
+button,select { background:#ffffffaa; min-height:40px; padding:0 12px; border-radius:24px; border:0; color:var(--accent); font:inherit }
 select,input { margin-left:5px; max-width:52vw }
 .switch { border-radius:25px; background:#ffffff8c }
 .switch button { background:transparent }
-.switch [aria-pressed=true] { background:white; box-shadow:0 2px 6px #173d7526; color:#005bbd; font-weight:650 }
-.primary { background:#0869d9; color:white; min-height:44px; padding:0 20px }
+.switch [aria-pressed=true] { background:white; box-shadow:0 2px 6px #752f1126; color:var(--accent); font-weight:650 }
+.primary { background:var(--accent); color:white; min-height:44px; padding:0 20px }
 button:disabled { opacity:.55 }
-[role=status] { color:#154b85; font-size:16px }
+[role=status] { color:var(--accent); font-size:16px }
 </style>

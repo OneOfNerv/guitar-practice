@@ -110,14 +110,14 @@ onUnmounted(()=>{stop();document.removeEventListener('visibilitychange',hide)})
     <h2>开放和弦</h2>
     <div class="choices"><button v-for="(c,i) in dictionary" :aria-pressed="chordIndex===i" @click="chordIndex=i">{{ c.name }}</button></div>
     <svg viewBox="0 0 240 212" :aria-label="chord.name+' 和弦图'" role="img">
-      <path v-for="n in 5" :d="'M30 '+(n*36)+'h180'" stroke="#8da5c3" :stroke-width="n===1?4:1"/>
+      <path v-for="n in 5" :d="'M30 '+(n*36)+'h180'" stroke="#915029" :stroke-width="n===1?4:1"/>
       <g v-for="(s,i) in stringsByPitch" :transform="'translate('+(30+i*36)+' 0)'">
-        <path d="M0 36v144" stroke="#8da5c3"/>
+        <path d="M0 36v144" stroke="#915029"/>
         <text y="202">{{ s }}弦</text>
         <text y="24">{{ s>chord.bass?'×':pluck(chord.grip,s).fret?'':'○' }}</text>
       </g>
       <g v-for="p in chord.grip" :transform="'translate('+(30+(6-p.string)*36)+' '+(18+p.fret*36)+')'">
-        <circle r="14" fill="#136be1"/><text y="5" fill="white">{{ p.finger }}</text>
+        <circle r="14" fill="var(--accent)"/><text y="5" fill="white">{{ p.finger }}</text>
       </g>
     </svg>
     <p>数字为指序，○ 弹空弦，× 不弹。</p>
@@ -147,23 +147,23 @@ onUnmounted(()=>{stop();document.removeEventListener('visibilitychange',hide)})
 <style scoped>
 .tools{min-width:0;text-align:center;overflow:hidden}
 .tools h2{margin:16px 0;font-size:21px}
-.tools p{color:#49627d;font-size:14px}
+.tools p{color:var(--muted);font-size:14px}
 .choices,.pips{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
-.choices button,select{min-height:42px;padding:0 16px;border-radius:24px;color:#28476e;background:#edf4ff;border:0;font:inherit;cursor:pointer}
-.choices button[aria-pressed=true],td button.root{background:var(--blue);color:white}
+.choices button,select{min-height:42px;padding:0 16px;border-radius:24px;color:var(--ink);background:var(--tint);border:0;font:inherit;cursor:pointer}
+.choices button[aria-pressed=true],td button.root{background:var(--accent);color:white}
 .action{margin:10px auto}
-.display{font-size:52px;font-weight:700;color:#145ebd;margin:26px auto;font-variant-numeric:tabular-nums}
+.display{font-size:52px;font-weight:700;color:var(--accent);margin:26px auto;font-variant-numeric:tabular-nums}
 .display small{font-size:18px}
 .choices input{width:min(50%,320px);height:42px}
 .pips{margin:18px 0}
-.pips i{height:17px;width:17px;border-radius:50%;background:#c4d5ee}
-.pips i.lit{background:#1569d8}
+.pips i{height:17px;width:17px;border-radius:50%;background:var(--rule)}
+.pips i.lit{background:var(--accent)}
 .pips i:first-child.lit{background:#ef8f34}
 .tools svg{display:block;width:min(100%,290px);margin:12px auto;text-anchor:middle;font-size:13px}
 .scroll{overflow:auto}
 table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
-th{padding:10px 6px;color:#49627d}
-td{height:48px;border-left:1px solid #afc4db;background:linear-gradient(transparent 49%,#afc4db 49% 51%,transparent 51%)}
-td button{border-radius:50%;background:#e3efff;color:#1053a6;width:40px;height:40px;font-weight:600}
+th{padding:10px 6px;color:var(--muted)}
+td{height:48px;border-left:1px solid var(--rule);background:linear-gradient(transparent 49%,var(--rule) 49% 51%,transparent 51%)}
+td button{border-radius:50%;background:var(--tint);color:var(--accent);width:40px;height:40px;font-weight:600}
 td button:hover,.choices button:hover,.action:hover{filter:brightness(.93)}
 </style>

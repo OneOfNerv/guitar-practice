@@ -2,7 +2,24 @@
 
 一款在浏览器里运行的六弦吉他练习工具。可以从空弦和换和弦开始，也可以导入 Guitar Pro 5 曲谱，把难弹的两小节慢放、循环，再打开麦克风检查音高和节奏。
 
-[使用指南](docs/guide.md) · [桌面首页](docs/home-1280.png) · [手机首页](docs/home-mobile.png) · [指针调音器](docs/tuner.png) · [示例曲谱](packages/gp-adapter/tests/study.gp5)
+[使用指南](docs/guide.md) · [桌面首页](docs/home-1280.png) · [示例曲谱](packages/gp-adapter/tests/study.gp5)
+
+## 界面预览
+
+| 今天 | 练习中心 | 和弦练习 |
+| :---: | :---: | :---: |
+| ![今天的练习和基础训练入口](docs/home-mobile.png) | ![按技巧分类的练习中心](docs/center.jpg) | ![手机上的双手示范与六线谱](docs/practice-mobile.jpg) |
+
+<details>
+<summary>查看曲库、调音器、练习记录和设置</summary>
+
+| 我的曲库 | 指针调音器 | 练习记录 | 设置 |
+| :---: | :---: | :---: | :---: |
+| ![导入 GP5 曲谱](docs/library.jpg) | ![标准调弦与指针表盘](docs/tuner.png) | ![练习概览和最近进度](docs/records.jpg) | ![练习偏好与音频校准入口](docs/settings.jpg) |
+
+</details>
+
+### 横屏练习
 
 ![和弦练习工作台，同步显示左手指位、右手拨弦、六线谱和当前拍](docs/practice.png)
 

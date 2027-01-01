@@ -100,8 +100,8 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
       <g v-for="s in 6" :key="s" :transform="'translate(0 '+y(s)+')'">
         <path d="M0 2H282" stroke="#211812" stroke-width="4" opacity=".55"/>
         <path :d="'M0 0Q130 '+(hit(s)?Math.sin(phase*65)*Math.exp(-phase*5)*9:0)+' 282 0'"
-          :stroke="hit(s)?'#54ebff':'#f3dfc0'" :stroke-width="hit(s)?5:1+s*.36"/>
-        <circle cx="18" r="12" :fill="hit(s)?'#0573df':'#382719'"/>
+          :stroke="hit(s)?'#ffdf92':'#f3dfc0'" :stroke-width="hit(s)?5:1+s*.36"/>
+        <circle cx="18" r="12" :fill="hit(s)?'var(--accent)':'#382719'"/>
         <text :transform="mirror?'translate(36 0) scale(-1 1)':undefined" x="18" y="6">{{ s }}</text>
       </g>
     </svg>
@@ -110,7 +110,7 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
       <g :transform="'translate(0 '+wrist+')'">
         <g v-for="d in fingers" :key="d.finger" :data-finger="d.finger" :data-active="d.active">
           <g v-if="d.active" :transform="'translate('+d.x+' '+d.fy+')'+(mirror?' scale(-1 1)':'')">
-            <circle r="14" fill="#005ac5" stroke="white" stroke-width="2"/>
+            <circle r="14" fill="var(--accent)" stroke="white" stroke-width="2"/>
             <text y="6">{{ action.direction?(action.direction==='up'?'↑':'↓'):d.finger }}</text>
           </g>
         </g>
@@ -124,15 +124,15 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
 <style scoped>
 .picking{position:absolute;right:var(--side);top:50%;transform:translateY(-50%);width:27%;height:94%;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
-  background:#f5faffd9;border:1px solid #fff;border-radius:20px;padding:9px 12px;box-shadow:0 5px 18px #163d6f18}
+  background:var(--paper);border:1px solid #fff;border-radius:20px;padding:9px 12px;box-shadow:0 5px 18px #672b0718}
 .reflected .picking{left:var(--side);right:auto}
 .heading,.action{font-size:clamp(12px,1.1vw,16px);font-weight:650;white-space:nowrap}
-.heading{display:flex;align-items:center;justify-content:space-between;width:100%;color:#345777}
-small{color:#1264be;font-size:12px}
-.action{color:#0058b7}
+.heading{display:flex;align-items:center;justify-content:space-between;width:100%;color:var(--muted)}
+small{color:var(--accent);font-size:12px}
+.action{color:var(--accent)}
 .soundhole{position:relative;width:100%;min-height:0;aspect-ratio:282/180;border-radius:12px;overflow:hidden}
 .picking svg,canvas{position:absolute;inset:0;width:100%;height:100%;stroke:none}
-canvas{object-fit:contain;opacity:.77;filter:drop-shadow(0 3px 4px #04265a77)}
+canvas{object-fit:contain;opacity:.77;filter:drop-shadow(0 3px 4px #4b220b47)}
 .flipped{transform:scaleX(-1)}
 text{fill:white;font:700 18px system-ui;text-anchor:middle}
 @media(max-width:720px), (max-height:560px){

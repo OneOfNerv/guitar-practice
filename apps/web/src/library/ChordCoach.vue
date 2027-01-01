@@ -37,16 +37,16 @@ const movable=computed(()=>!single.value && props.hand.source!=='仅示弦品' &
 
 <style scoped>
 .coach{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;margin:0 0 12px;
-  background:#f5faffdc;border:1px solid #fff;border-radius:18px;font-size:14px;line-height:1.6;color:#1b3654}
+  background:var(--paper);border:1px solid #fff;border-radius:18px;font-size:14px;line-height:1.6;color:var(--ink)}
 .positions,.positions span{display:flex;align-items:center;gap:4px}
 .positions{flex-wrap:wrap;gap:4px 16px}
 .positions span{white-space:nowrap}
 i{border-radius:50%;width:1.5em;line-height:1.5;text-align:center;color:white;font-style:normal;font-weight:700}
 .change{margin-top:4px;overflow-wrap:anywhere}
-b{color:#0758ab}
+b{color:var(--accent)}
 .change b{margin-right:10px}
-button{flex:none;padding:0 16px;min-height:42px;color:white;background:#076bd3;border-radius:24px;font-weight:600}
-button:hover{background:#0055b8}
+button{flex:none;padding:0 16px;min-height:42px;color:white;background:var(--accent);border-radius:24px;font-weight:600}
+button:hover{background:#a0400b}
 @media(max-width:790px), (max-height:640px){
   .coach{font-size:12px;padding:8px 10px;gap:6px;margin-bottom:8px;line-height:1.5}
   .positions{gap:2px 8px}

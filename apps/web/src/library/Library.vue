@@ -156,8 +156,12 @@ async function discard(entry:Entry){
         <div class="tabs"><button v-for="(name,i) in ['全部曲谱','最近打开','我的收藏','文件夹']" :aria-pressed="tab===i" @click="tab=i">{{ name }}</button></div>
         <select v-if="tab===3" v-model="folder" aria-label="选择文件夹"><option value="">所有文件夹</option><option v-for="f in folders">{{ f }}</option></select>
         <p v-if="tab===3">点击曲谱旁的文件夹名称即可新建或移动。</p>
-        <h2>已保存的曲谱 · {{ entries.length }}</h2>
-        <p v-if="!entries.length">从上方导入 GP5，选择六弦轨道后即可分段跟练。</p>
+        <div v-if="!entries.length" class="empty">
+          <img src="../assets/fretboard.webp" alt="">
+          <h2>还没有曲谱</h2>
+          <p>从上方导入 GP5，选择六弦轨道后即可分段跟练。</p>
+        </div>
+        <h2 v-else>已保存的曲谱 · {{ entries.length }}</h2>
         <p v-if="entries.length && !filtered.length">这里还没有曲谱。</p>
         <div v-for="e in filtered" :key="e.id" class="line item">
           <button class="song" @click="reopen(e)">{{ e.title }} <small v-if="selectedId===e.id" class="selected">当前曲目</small>
@@ -173,23 +177,31 @@ async function discard(entry:Entry){
 
 <style scoped>
 .library { overflow-wrap:anywhere }
+.empty{text-align:center;max-width:260px;margin:32px auto}
+.empty img{width:110px;aspect-ratio:1;border-radius:50%;margin-bottom:16px}
+.empty h2{margin:0}
 .folder {max-width:24%;font-size:13px}
 .item button[aria-pressed]{font-size:24px;color:#be7500}
-.back { color:#185791; text-decoration:none; align-self:flex-start; padding:12px 0; margin-bottom:18px }
+.back { color:var(--accent); text-decoration:none; align-self:flex-start; padding:12px 0; margin-bottom:18px }
 .line,.track { display:flex; align-items:center; gap:12px; justify-content:space-between }
 .track { justify-content:flex-start; margin:16px 0; cursor:pointer }
 input { width:20px; height:20px; flex:none }
 section { border-radius:24px; padding:clamp(18px,4vw,32px); margin-top:14px }
 h2 { font-size:19px; margin:0 0 16px }
-p,small,.delete { color:#395571; line-height:1.65; font-size:14px }
+p,small,.delete { color:var(--muted); line-height:1.65; font-size:14px }
 small { display:block; font-weight:400; margin-top:3px }
 [role=alert] { color:#892d14 }
 button { min-height:44px }
-.primary { border-radius:24px; background:#0869d9; color:white; padding:0 20px }
+.primary { border-radius:24px; background:var(--accent); color:white; padding:0 20px }
 button:disabled { opacity:.5; cursor:default }
-.item { border-top:1px solid #ffffff90; padding-top:12px; margin-top:12px }
+.item { border-top:1px solid var(--rule); padding-top:12px; margin-top:12px }
 .song { flex:1; text-align:left; font-weight:650; font-size:18px; min-width:0 }
-.song:hover { color:#005fc6 }
-.song .selected { display:inline-block; color:#0758ab; background:#d6eaff; border-radius:12px; padding:1px 8px; font-size:12px }
+.song:hover { color:var(--accent) }
+.song .selected { display:inline-block; color:var(--accent); background:var(--tint); border-radius:12px; padding:1px 8px; font-size:12px }
 .delete { padding:0 8px }
+@media(max-width:600px){
+  .library .item{display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+  .library .song{grid-column:span 2}
+  .folder{grid-column:span 2;max-width:100%;text-align:left;color:var(--accent)}
+}
 </style>

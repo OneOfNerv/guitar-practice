@@ -172,24 +172,24 @@ function measure(){
 <style scoped>
 :global(body:has(.lab)){background-attachment:scroll}
 .lab{max-width:900px;margin:auto;padding:clamp(16px,4vw,42px);font-variant-numeric:tabular-nums}
-a{color:#0758ab;text-decoration:none}
-h1{margin:24px 0 12px}
+a{color:var(--accent);text-decoration:none}
+h1{margin:24px 0 12px;font-size:clamp(30px,9.2vw,38px);letter-spacing:-.035em}
 h2{margin:0 0 18px;font-size:19px}
 .row,.cards{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .row{min-height:32px;font-size:14px}
 .cards{align-items:stretch;gap:20px;margin-top:22px}
-section{flex:1;min-width:0;background:#ffffffbf;border:1px solid white;border-radius:26px;padding:clamp(18px,3vw,28px)}
-button,input,select{border-radius:14px;background:#e0edff;color:#064f9d;font:inherit;padding:12px 16px;border:0}
+section{flex:1;min-width:0;background:var(--paper);border:1px solid white;border-radius:26px;padding:clamp(18px,3vw,28px)}
+button,input,select{border-radius:14px;background:var(--tint);color:var(--accent);font:inherit;padding:12px 16px;border:0}
 button{flex:none;font-weight:600}
-.primary{background:#0566d5;color:white}
+.primary{background:var(--accent);color:white;border-radius:24px}
 button:disabled{opacity:.45;cursor:default}
 label{margin:10px 0}
-input,select{height:46px;width:63%;background:white;border:1px solid #cadbef;color:inherit}
-p,small{font-size:14px;line-height:1.65;color:#415a79}
-.dial{text-align:center;color:#075bc2;margin-bottom:20px}
+input,select{height:46px;width:63%;background:white;border:1px solid var(--rule);color:inherit}
+p,small{font-size:14px;line-height:1.65;color:var(--muted)}
+.dial{text-align:center;color:var(--accent);margin-bottom:20px}
 strong{display:block;font-size:68px;line-height:1.2}
-.scale{height:14px;margin-top:22px;background:repeating-linear-gradient(to right,#89a5c6 0 1px,transparent 1px 5%);position:relative}
-.scale:before,i{content:'';position:absolute;left:50%;bottom:0;background:#046ee8;width:2px;height:20px}
+.scale{height:14px;margin-top:22px;background:repeating-linear-gradient(to right,#915029 0 1px,transparent 1px 5%);position:relative}
+.scale:before,i{content:'';position:absolute;left:50%;bottom:0;background:var(--accent);width:2px;height:20px}
 i{width:8px;border-radius:5px;transform:translateX(-50%);height:24px}
 meter{width:100%;height:18px}
 .value{font-size:32px;margin:16px 0}

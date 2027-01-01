@@ -1,12 +1,30 @@
 import {expect,test} from '@playwright/test'
 
+test('home keeps the lesson and three starters clear of the dock',async({page})=>{
+  await page.goto('/')
+  const nav=page.getByRole('navigation',{name:'主导航'})
+  await expect(page.getByRole('link',{name:'开始练习'})).toBeVisible()
+  const starters=page.locator('.portraits a')
+  await expect(starters).toHaveText(['空弦练习','节奏练习','音阶练习'])
+  for(const [width,height] of [[320,568],[375,667],[390,844],[430,932]] as const){
+    await page.setViewportSize({width,height})
+    const dock=await nav.boundingBox()
+    for(const link of await starters.all()){
+      const box=await link.boundingBox()
+      expect(box!.y+box!.height).toBeLessThanOrEqual(dock!.y)
+    }
+  }
+  await page.getByRole('link',{name:'节奏练习'}).click()
+  await expect(page.getByRole('heading',{name:'节奏训练'})).toBeVisible()
+})
+
 test('mobile navigation stays at the bottom and leaves the last item reachable',async({page})=>{
   await page.setViewportSize({width:320,height:568})
   await page.goto('/')
   const nav=page.getByRole('navigation',{name:'主导航'})
-  await expect(nav.getByRole('link')).toHaveCount(6)
+  await expect(nav.getByRole('link')).toHaveText(['今天','练习','曲库','我的'])
   await nav.getByRole('link',{name:'练习中心'}).click()
-  await expect(nav.locator('[aria-current=page]')).toHaveText('练习中心')
+  await expect(nav.locator('[aria-current=page]')).toHaveText('练习')
   await expect(page.getByLabel('自定义指法')).toBeAttached()
   const top=await nav.evaluate(el=>el.getBoundingClientRect().top)
   expect(top).toBeGreaterThan(480)
@@ -148,7 +166,7 @@ test('recording releases the microphone and survives navigation until explicitly
   await page.evaluate(()=>document.dispatchEvent(new Event('check')))
   await expect(page.locator('body')).toHaveAttribute('data-track','ended')
   await page.goto('/')
-  await page.getByRole('link',{name:'练习记录',exact:true}).click()
+  await page.getByRole('link',{name:'我的练习记录',exact:true}).click()
   await page.getByRole('button',{name:'我的录音'}).click()
   const audio=page.locator('audio')
   await expect(audio).toBeVisible()

@@ -90,16 +90,16 @@ const custom='自定义训练'
 </div>
 </template>
 <style scoped>
-.continue{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:18px 0;padding:14px 16px;border-radius:16px;background:#d6eaff;color:#105cae}
+.continue{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:18px 0;padding:14px 16px;border-radius:16px;background:var(--tint);color:var(--accent)}
 .continue svg{width:17px;height:17px}
 .continue small{margin:0 0 0 auto}
 .continue b{font-size:14px;max-width:90%}
 .classic{display:flex;gap:16px;font-size:14px;margin-bottom:16px}
-.classic a{color:#105cae}
-.course .badge,.lesson .meta{color:#1261af;font-size:12px}
+.classic a{color:var(--accent)}
+.course .badge,.lesson .meta{color:var(--accent);font-size:12px}
 .course small{text-wrap:balance}
 .tabs a {padding:10px 14px;border-radius:24px;font-size:14px}
-.tabs a[aria-current],.tabs a[aria-current]:hover{background:#0875e6;color:white}
+.tabs a[aria-current],.tabs a[aria-current]:hover{background:var(--accent);color:white}
 .filters,.filters label{display:flex;align-items:center;gap:10px}
 .filters{margin-bottom:16px;flex-wrap:wrap;font-size:14px}
 .filters input[type=search],select{flex:1;width:auto;min-width:140px;border:1px solid white;background:#ffffffac;border-radius:16px;height:42px;font:inherit;color:inherit;padding:0 12px}
@@ -107,15 +107,15 @@ const custom='自定义训练'
 .filters label{gap:4px;height:38px}
 .listings.panel{padding-block:4px}
 .lesson{padding:18px 0;position:relative}
-.lesson+.lesson{border-top:1px solid #bad2ec}
+.lesson+.lesson{border-top:1px solid var(--rule)}
 .lesson a{display:flex;align-items:center;justify-content:space-between;gap:16px;border-radius:12px}
 .lesson a:hover{background:transparent}
-.lesson svg{color:#0574e0;flex:none;border-radius:99px;padding:12px;width:42px;height:42px;background:#fff;box-shadow:0 4px 12px #175dac19}
-.lesson a:hover svg{background:#0875e6;color:white}
-.difficulty,.done{display:inline-block;margin-left:10px;color:#425e80;font-size:12px}
-.difficulty{background:#daeaff;padding:3px 9px;border-radius:12px;color:#11528b}
+.lesson svg{color:var(--accent);flex:none;border-radius:99px;padding:12px;width:42px;height:42px;background:#fff;box-shadow:0 4px 12px #77380619}
+.lesson a:hover svg{background:var(--accent);color:white}
+.difficulty,.done{display:inline-block;margin-left:10px;color:var(--muted);font-size:12px}
+.difficulty{background:var(--tint);padding:3px 9px;border-radius:12px;color:var(--accent)}
 .done{color:#056452}
-summary,button{font-size:13px;color:#125da7;cursor:pointer}
+summary,button{font-size:13px;color:var(--accent);cursor:pointer}
 summary{width:fit-content;padding-top:8px}
 details p{margin:8px 0 0}
 @media(max-width:600px){

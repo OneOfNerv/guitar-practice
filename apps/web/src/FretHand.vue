@@ -108,9 +108,9 @@ onUnmounted(() => { cancelAnimationFrame(frame); hand?.dispose() })
 <style scoped>
 .hand { position: absolute; inset: 0; pointer-events: none; z-index: 1; container-type:size }
 .barre::before {content:'';position:absolute;bottom:100%;width:65%;height:var(--barre);background:inherit;opacity:.75;border:1px solid white;border-radius:12px 12px 0 0}
-canvas { position: absolute; left: 33.61%; top: 0; width: 49.724%; height: 100%; opacity: .77; filter: drop-shadow(0 3px 5px #04265a77); mask-image: linear-gradient(black 79%,transparent 99%) }
+canvas { position: absolute; left: 33.61%; top: 0; width: 49.724%; height: 100%; opacity: .77; filter: drop-shadow(0 3px 5px #4b220b47); mask-image: linear-gradient(black 79%,transparent 99%) }
 span:not([hidden]) { position: absolute; translate: -50% -50%; border: 2px solid white; width: clamp(18px,1.9vw,29px); aspect-ratio: 1; border-radius: 50%; color: white; font: bold clamp(12px,1.2vw,18px) system-ui; display: grid; place-items: center; box-shadow: 0 2px 6px #1236 }
 .reflected { transform: scaleX(-1) }
 small { position: absolute; top: 8%; left: 44% }
-i:not([hidden]) { position:absolute; translate:-50% -50%; width:clamp(18px,1.9vw,29px); aspect-ratio:1; border:2px dashed #c4f6ff; background:#46bcff47; border-radius:50%; box-shadow:0 0 8px #138aff }
+i:not([hidden]) { position:absolute; translate:-50% -50%; width:clamp(18px,1.9vw,29px); aspect-ratio:1; border:2px dashed #ffdf92; background:#f7a33157; border-radius:50%; box-shadow:0 0 8px #a0400b }
 </style>

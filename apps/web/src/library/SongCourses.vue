@@ -23,7 +23,7 @@ function launch(song:Entry,focus:SongMode){
   <section aria-label="曲目练习">
     <div class="sectionHead">
       <h2>曲目练习</h2>
-      <a href="?library">{{ entry?'切换曲目':'选曲或导入 GP5' }} ›</a>
+      <a href="?library">{{ entry?'切换曲目':'选曲或导入 GP5' }} <Glyph name="next"/></a>
     </div>
     <template v-if="entry">
       <div class="track"><b>{{ entry.title }}</b><small>{{ entry.track }} · {{ entry.bars }} 小节</small></div>
@@ -33,7 +33,7 @@ function launch(song:Entry,focus:SongMode){
         </a>
       </div>
     </template>
-    <p v-else>从曲库选定一条轨道，就能练这首曲子的节奏、和弦和单音。</p>
+    <p v-else>从曲库选一条轨道，练习节奏、和弦和单音。</p>
   </section>
 </template>
 <style scoped>
