@@ -2,7 +2,7 @@
 
 一款在浏览器里运行的六弦吉他练习工具。可以从空弦和换和弦开始，也可以导入 Guitar Pro 5 曲谱，把难弹的两小节慢放、循环，再打开麦克风检查音高和节奏。
 
-[使用指南](docs/guide.md) · [桌面首页](docs/home-1280.png) · [示例曲谱](packages/gp-adapter/tests/study.gp5)
+**[在线练习](https://oneofnerv.github.io/guitar-practice/)** · [使用指南](docs/guide.md) · [桌面首页](docs/home-1280.png) · [示例曲谱](packages/gp-adapter/tests/study.gp5)
 
 ## 界面预览
 
