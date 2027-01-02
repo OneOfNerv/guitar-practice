@@ -2,8 +2,9 @@
 import { watch, computed, onUnmounted, ref, shallowRef } from 'vue'
 import type { readGp5 } from '@guitar/gp-adapter'
 import type { PracticeScore } from '@guitar/core'
-import {params, historyRows,write} from '../journal'
+import {params, historyRows,read,write} from '../journal'
 import { update, list, load, save, remove, selectedSong, selectSong, type Entry } from './store'
+import { EXAMPLES, decodeBase64, type ExampleSong } from './examples'
 import App from '../App.vue'
 
 type Info=ReturnType<typeof readGp5>['info']
@@ -33,7 +34,51 @@ function organize(e:Entry){
   const name=prompt('输入文件夹名称，留空移出文件夹',e.folder??'')
   if(name!==null){folder.value='';void edit(e,{folder:name.trim()})}
 }
-void refresh().then(()=>{
+function parseExample(task:Worker,bytes:Uint8Array,example:ExampleSong){
+  return new Promise<{entry:Entry,score:PracticeScore}>((resolve,reject)=>{
+    const limit=window.setTimeout(()=>reject(Error('timeout')),15000)
+    task.onerror=()=>{clearTimeout(limit);reject(Error('worker'))}
+    task.onmessage=({data})=>{
+      if(data.error){clearTimeout(limit);reject(Error(data.error));return}
+      if(data.info){
+        const meta:Info=data.info
+        const track=meta.tracks.findIndex(t=>!t.reason)
+        if(track<0){clearTimeout(limit);reject(Error('track'));return}
+        task.postMessage({index:track,id:example.id,written:true})
+        const chosen=meta.tracks[track]!
+        task.onmessage=({data:result})=>{
+          clearTimeout(limit)
+          if(result.error){reject(Error(result.error));return}
+          const score:PracticeScore=result.score
+          resolve({score,entry:{id:example.id,title:example.title,
+            filename:example.title+'.gp5',track:chosen.name,folder:'示例谱',
+            updatedAt:Date.now(),bars:score.bars.length,parser:data.parserVersion}})
+        }
+      }
+    }
+    task.postMessage({bytes},[bytes.buffer])
+  })
+}
+async function seedExamples(){
+  if(read('examplesSeeded',false))return
+  busy.value=true
+  const task=new Worker(new URL('./import.worker.ts',import.meta.url),{type:'module'})
+  try{
+    for(const example of EXAMPLES){
+      if(entries.value.some(e=>e.id===example.id))continue
+      const response=await fetch(import.meta.env.BASE_URL+'examples/'+encodeURIComponent(example.file))
+      if(!response.ok)throw Error('fetch '+response.status)
+      const bytes=decodeBase64(await response.text())
+      const {entry,score}=await parseExample(task,bytes,example)
+      await save(entry,score)
+    }
+    write('examplesSeeded',true)
+    await refresh()
+  }catch{/* 未写标记，下次打开曲库重试；已播种的按固定 id 跳过 */}
+  finally{task.terminate();busy.value=false}
+}
+void refresh().then(async()=>{
+  await seedExamples()
   if(!params.has('song'))return
   const e=entries.value.find(e=>e.id===params.get('song'))
   history.replaceState(null,'','?library')
@@ -133,7 +178,7 @@ async function discard(entry:Entry){
         <button class="primary" :disabled="busy" @click="($refs.file as HTMLInputElement).click()">＋ 导入曲谱 · GP5</button>
         <input ref="file" hidden type="file" accept=".gp5" @change="choose">
       </div>
-      <p>文件在本机解析，最大 10 MiB。清理浏览器数据会移除曲库，请保留原文件。</p>
+      <p>内置示例谱首次打开会自动加入「示例谱」文件夹。自己导入的文件在本机解析，最大 10 MiB。清理浏览器数据会移除曲库，请保留原文件。</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="busy" role="status">正在读取曲谱…</p>
       <section v-else-if="info" class="glass">
