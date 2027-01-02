@@ -51,7 +51,7 @@ export class Session {
   private leave=()=>this.stop('采集已关闭')
   constructor(private epoch:number,private update:(report:Report)=>void) {}
 
-  async start(info:(s:MediaTrackSettings)=>void, mode:'events'|'tuner'='events') {
+  async start(info:(s:MediaTrackSettings)=>void, mode:'events'|'tuner'|'legato'='events') {
     const ctx=this.context
     document.addEventListener('visibilitychange',this.hide)
     window.addEventListener('pagehide',this.leave)
@@ -91,7 +91,7 @@ export class Session {
         this.last=performance.now()
         this.update(data)
       }
-      worker.postMessage({port:channel.port2,epoch:this.epoch,rate:ctx.sampleRate,tuning:mode==='tuner'},[channel.port2])
+      worker.postMessage({port:channel.port2,epoch:this.epoch,rate:ctx.sampleRate,tuning:mode==='tuner',legato:mode==='legato'},[channel.port2])
     } catch(e) {
       this.stop(e instanceof DOMException && e.name==='NotAllowedError'
         ? '麦克风权限被拒绝，请在浏览器设置中允许后重试'

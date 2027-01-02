@@ -14,6 +14,7 @@ pub struct Detector {
     window: usize,
     ring: VecDeque<f32>,
     work: Vec<f32>,
+    filtered: Vec<f32>,
     next: Option<u64>,
     count: usize,
     noise: f32,
@@ -36,6 +37,7 @@ impl Detector {
             window,
             ring: VecDeque::with_capacity(window),
             work: vec![0.; rate / 70 + 2],
+            filtered: Vec::new(),
             next: None,
             count: 0,
             noise: 0.,
@@ -77,12 +79,50 @@ impl Detector {
         self.count %= self.rate / 30;
         let x = self.ring.make_contiguous();
         self.clipped = x.iter().any(|v| v.abs() >= 0.995);
+        if self.clipped {
+            return Some(0.);
+        }
+
+        // Suppress pick noise before decimating. Keep at least 16 kHz so
+        // comparing several candidate periods stays cheap even at 96 kHz.
+        let stride = self.rate / 16000;
+        let rate = self.rate as f32 / stride as f32;
+        let alpha = 1. - (-std::f32::consts::TAU * 600. / self.rate as f32).exp();
+        let (mut a, mut b) = (x[0], x[0]);
+        self.filtered.clear();
+        for chunk in x.chunks_exact(stride) {
+            for &sample in chunk {
+                a += alpha * (sample - a);
+                b += alpha * (a - b);
+            }
+            self.filtered.push(b);
+        }
+        // Discard the filter's first millisecond. Gate on the filtered
+        // signal so a quiet string can still pass the periodicity check.
+        let x = &self.filtered[(rate / 1000.) as usize..];
+        let power = x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32;
+        if power < 0.00000025 {
+            return Some(0.);
+        }
+        let work = &mut self.work[..(rate / 70.) as usize + 2];
+        Some(match yin(x, rate, work, true) {
+            Some((hz, confidence)) if confidence >= 0.88 && hz <= 400. => hz,
+            _ => 0.,
+        })
+    }
+    /// Sample the rolling window without consuming attacks or resetting their clock.
+    pub fn tracked_pitch(&mut self) -> Option<f32> {
+        if self.ring.len() < self.window {
+            return None;
+        }
+        let x = self.ring.make_contiguous();
+        self.clipped = x.iter().any(|v| v.abs() >= 0.995);
         let power = x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32;
         if self.clipped || power < 0.000002 {
             return Some(0.);
         }
-        Some(match yin(x, self.rate, &mut self.work) {
-            Some((hz, confidence)) if confidence >= 0.88 && hz <= 400. => hz,
+        Some(match yin(x, self.rate as f32, &mut self.work, false) {
+            Some((hz, confidence)) if confidence >= 0.88 => hz,
             _ => 0.,
         })
     }
@@ -146,7 +186,7 @@ impl Detector {
             self.stable.clear();
             return;
         }
-        let Some((hz, confidence)) = yin(x, self.rate, &mut self.work) else {
+        let Some((hz, confidence)) = yin(x, self.rate as f32, &mut self.work, false) else {
             self.stable.clear();
             return;
         };
@@ -167,9 +207,11 @@ impl Detector {
 }
 
 // Normalized difference with fixed comparison length across all lags.
-fn yin(x: &[f32], rate: usize, d: &mut [f32]) -> Option<(f32, f32)> {
+fn yin(x: &[f32], rate: f32, d: &mut [f32], tuning: bool) -> Option<(f32, f32)> {
     let n = x.len() - d.len();
     let mut sum = 0.;
+    let mut best = None;
+    let mut last = d.len();
     d[0] = 1.;
     for lag in 1..d.len() {
         let diff = x[..n]
@@ -184,14 +226,35 @@ fn yin(x: &[f32], rate: usize, d: &mut [f32]) -> Option<(f32, f32)> {
             1.
         };
         let k = lag - 1;
-        if k < rate / 1400 {
+        if k > last {
+            break;
+        }
+        if k < (rate / 1400.) as usize {
             continue;
         }
         let (a, b, c) = (d[k - 1], d[k], d[k + 1]);
         if b < 0.2 && b < a && b <= c {
             let offset = 0.5 * (a - c) / (a - 2. * b + c);
-            return Some((rate as f32 / (k as f32 + offset), 1. - b));
+            let hz = rate / (k as f32 + offset);
+            if !tuning {
+                return Some((hz, 1. - b));
+            }
+            // Look for a stronger match at twice or three times the first
+            // period. Going further can mistake ringing B3 + E4 for E2.
+            if best.is_none() {
+                // Allow 5% for a shifted or rounded first minimum.
+                last = (k as f32 * 3.15).ceil() as usize;
+            }
+            // Compare the interpolated minima, not the nearest samples:
+            // a multiple of a fractional period may land on an integer.
+            let error = (b - 0.25 * (a - c) * offset).max(0.);
+            if best.is_none_or(|(_, previous)| error < 0.5 * previous) {
+                best = Some((hz, error));
+                if error < 0.01 {
+                    break;
+                }
+            }
         }
     }
-    None
+    best.map(|(hz, error)| (hz, 1. - error))
 }

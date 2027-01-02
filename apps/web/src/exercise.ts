@@ -1,8 +1,8 @@
-import { STANDARD_TUNING, type GuitarString, type Finger } from '@guitar/core'
+import { STANDARD_TUNING, type GuitarString, type Finger, type Note } from '@guitar/core'
 
 export type Stop = { finger: Finger, string: GuitarString, fret: number, barreTo?:GuitarString }
 export type Grip = readonly Stop[]
-export type Stroke = { string: GuitarString, fret: number, midi?: number }
+export type Stroke = { string: GuitarString, fret: number, midi?: number } & Pick<Note,'incoming'|'outgoing'>
 export type Step = { cue?:string, accent?:boolean, name: string, grip: Grip, strokes: Stroke[] }
 export const centres = [251, 300, 347, 394, 442, 491]
 export const duration = .75

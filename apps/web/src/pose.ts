@@ -1,4 +1,5 @@
 import { centres, type Grip } from './exercise'
+import type {Connection} from '@guitar/core'
 
 export const colors = ['#ec9513','#ef6052','#008caa','#8551d2']
 
@@ -14,7 +15,7 @@ export function contactX(fret:number, fraction = .75) {
 export function neckView(capo:number,base:number){
   const zero=capo+base
   const scale=Math.max(.79,2**(-zero/12))
-  const origin=Math.min(960,fretWire(zero))
+  const origin=capo?Math.min(960,fretWire(zero)):fretWire(0)
   const offset=origin-scale*fretWire(0)
   const wire=(physical:number)=>offset+scale*fretWire(physical-zero)
   return {scale,offset,wire}
@@ -96,6 +97,29 @@ export function interpolate(from:Pose,to:Pose,t:number): Pose {
       }
     }),
   })
+}
+
+export function connectedPose(from:Pose,to:Pose,progress:number,kind:Connection['kind']):Pose{
+  const t=Math.min(1,Math.max(0,progress))
+  if(t===1)return to
+  const pose=interpolate(from,to,t)
+  pose.pads=pose.pads.map((p,i)=>{
+    const a=from.pads[i]!,b=to.pads[i]!
+    if(a.press && b.press && a.y===b.y)
+      return {...b,x:mix(a.x,b.x,t)}
+    if(kind==='hammer' && b.press && !a.press){
+      const strike=ease((t-.52)/.48)
+      return {...b,x:mix(a.x,b.x,ease(t/.5)),y:mix(a.y,b.y,ease(t/.5)),
+        lift:(1-strike)*(a.lift+42*Math.sin(Math.PI*t)),press:strike}
+    }
+    if(kind==='pull' && a.press && !b.press){
+      const release=ease((t-.45)/.55)
+      return {...a,x:mix(a.x,b.x,release),y:mix(a.y,b.y,release)-26*Math.sin(Math.PI*t),
+        lift:release*b.lift,press:1-release}
+    }
+    return p
+  })
+  return separate(pose)
 }
 
 export function transitionSeconds(from: Grip, to: Grip, period = .75) {

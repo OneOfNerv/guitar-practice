@@ -10,6 +10,10 @@ test('tuner tracks one continuous tone, settles on silence and releases the mic'
       gain.gain.value=.25
       tone.connect(gain).connect(mic)
       tone.start()
+      document.addEventListener('overtones',()=>{
+        const wave=ctx.createPeriodicWave(new Float32Array(4),new Float32Array([0,.16,1,.1]))
+        tone.setPeriodicWave(wave)
+      })
       document.addEventListener('pitch',e=>{
         const hz=(e as CustomEvent<number>).detail
         if(hz)tone.frequency.value=hz
@@ -33,8 +37,13 @@ test('tuner tracks one continuous tone, settles on silence and releases the mic'
   await pitch(84)
   await expect(status).toContainText('偏高')
   await expect(needle).toHaveAttribute('style',/rotate\([1-9]/)
-  await pitch(329.63)
-  await expect(page.getByLabel('1 弦 · E4')).toHaveClass(/selected/)
+  // A dominant second harmonic used to mislabel G3 and silence B3 and E4.
+  await page.evaluate(()=>document.dispatchEvent(new Event('overtones')))
+  for(const [hz,label] of [[196,'3 弦 · G3'],[246.94,'2 弦 · B3'],[329.63,'1 弦 · E4']] as const){
+    await pitch(hz)
+    await expect(page.getByLabel(label)).toHaveClass(/tuned.*selected/)
+    await expect(status).toHaveText('音准合适')
+  }
   await pitch(0)
   await expect(status).toContainText('请拨响')
   await expect(needle).toHaveAttribute('style',/rotate\(0deg\)/)

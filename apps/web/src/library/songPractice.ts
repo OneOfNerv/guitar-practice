@@ -118,7 +118,8 @@ export function chordPractice(source:PracticeScore){
         continue
       }
       // A slide, muted stroke or sustain is not evidence of a held grip.
-      if(!n || (notes.length===1 && (n.technique || t.grade!=='single'))){flush();continue}
+      if(!n || notes.some(note=>note.incoming || note.outgoing) ||
+        (notes.length===1 && (n.technique || t.grade!=='single'))){flush();continue}
       const frets=[...grip.values(),n].map(v=>v.fret).filter(Boolean)
       if(notes.length>1 || t.chordLabel || t.start>end || t.start===split ||
         (grip.has(n.string) && grip.get(n.string)!.fret!==n.fret) ||

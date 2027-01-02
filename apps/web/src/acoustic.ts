@@ -1,4 +1,4 @@
-import { PPQ, frequencyHz, followTarget, type Cue, type Output, type PracticeScore } from '@guitar/core'
+import { PPQ, frequencyHz, followTarget, unpicked, type Cue, type Output, type PracticeScore } from '@guitar/core'
 import { duration as defaultDuration, pitch, type Step, type Stroke } from './exercise'
 import {picking} from './picking'
 
@@ -8,10 +8,12 @@ function stringVoice(note: Stroke, rate: number) {
   const out = new Float32Array(rate * 2.4)
   const f = frequencyHz(pitch(note))
   const tau = 2 * Math.PI
-  const pick = .157 + note.string * .007
+  const arrival=unpicked(note)?note.incoming?.kind:undefined
+  const pick = arrival==='hammer' ? .32 : arrival==='pull' ? .22 : .157 + note.string * .007
+  const rise=arrival==='slide' ? .014 : arrival==='hammer' ? .005 : arrival==='pull' ? .003 : .0009
   for (let k = 1; k <= 32 && k*f < 11000; k++) {
     const hz = f * k * Math.sqrt(1 + .000035 * (k*k-1))
-    const weight = Math.sin(Math.PI*k*pick) / k ** 1.38
+    const weight = Math.sin(Math.PI*k*pick) / k ** (arrival==='hammer'?1.95:arrival?1.62:1.38)
     const damping = 1.65 + .0012*hz + .022*k*k
     const length = Math.min(out.length, Math.ceil(8*rate/damping))
     for (const split of [0, 1]) {
@@ -34,7 +36,8 @@ function stringVoice(note: Stroke, rate: number) {
     const t = i/rate
     const pickNoise = seed / 2147483648 * .085 * Math.exp(-t*180)
     const body = Math.sin(tau*102*t)*.15 + Math.sin(tau*202*t)*.09 + Math.sin(tau*377*t)*.04
-    out[i] = (out[i]! + pickNoise + body*Math.exp(-t*50)) * Math.min(1,t*1100)
+    const transient=arrival ? 0 : pickNoise + body*Math.exp(-t*50)
+    out[i] = (out[i]! + transient) * Math.min(1,t/rise)
   }
   return out
 }
@@ -93,13 +96,15 @@ type Voice = {
   volume: number
   attack: number
   end: number
+  ratio: number
+  slideEnd?: number
 }
 
 export class GuitarPlayer implements Output {
   private context?: AudioContext
   private master?: GainNode
   private clickGain?: GainNode
-  private buffers = new Map<number,AudioBuffer>()
+  private buffers = new Map<string|number,AudioBuffer>()
   private voices = new Set<Voice>()
   private muted = false
   private level = 0
@@ -147,7 +152,7 @@ export class GuitarPlayer implements Output {
   }
 
   private buffer(value: Stroke | number) {
-    const key = typeof value === 'number' ? value : pitch(value)
+    const key = typeof value === 'number' ? value : [value.string,pitch(value),value.incoming?.kind].join('/')
     const cached = this.buffers.get(key)
     if (cached) return cached
     const ctx = this.context!
@@ -175,15 +180,39 @@ export class GuitarPlayer implements Output {
     v.source.stop(end)
   }
 
+  private glide(voice:Voice,n:Stroke,time:number,end:number){
+    const link=n.outgoing
+    delete voice.slideEnd
+    if(!link || (link.kind!=='slide' && link.kind!=='shift'))return
+    const duration=Math.min(.22,(end-time)*.68)
+    const rate=voice.source.playbackRate
+    rate.setValueAtTime(voice.ratio,end-duration)
+    voice.ratio*=2**((link.to-link.from)/12)
+    rate.exponentialRampToValueAtTime(voice.ratio,end)
+    if(link.kind==='slide')voice.slideEnd=link.end
+  }
+
   private sound(value: Stroke | number, time: number, volume: number, end: number, pulse = false, attack = time) {
     const ctx = this.context!
+    // Extend the actual vibrating string through a slide. Seeking straight
+    // to the destination instead uses a soft attack at the arrival pitch.
+    if(typeof value!=='number' && value.incoming?.kind==='slide'){
+      for(const v of this.voices)if(v.string===value.string && v.slideEnd===value.incoming.end &&
+        Math.abs(v.end-time)<.0001 && this.currentTime<time && (end-v.time)*Math.max(1,v.ratio)<2.4){
+        this.glide(v,value,time,end)
+        this.release(v,end)
+        return
+      }
+    }
     const source = ctx.createBufferSource()
     source.buffer = this.buffer(value)
+    if(typeof value!=='number' && unpicked(value))volume*=value.incoming!.kind==='hammer' ? .62 : .74
     const envelope = ctx.createGain()
     envelope.gain.value = volume
     source.connect(envelope).connect(pulse ? this.clickGain! : this.master!)
     const string = typeof value === 'number' ? 0 : value.string
-    const voice = {source,envelope,time,string,volume,end,attack}
+    const voice:Voice = {source,envelope,time,string,volume,end,attack,ratio:1}
+    if(typeof value!=='number')this.glide(voice,value,time,end)
     for (const old of this.voices) {
       if (string && old.string === string && old.end > time && old.time < time)
         this.release(old,time)
@@ -209,8 +238,9 @@ export class GuitarPlayer implements Output {
       const direction=notes.length>4?picking(target).direction:target.direction
       const order=notes.map((n,i)=>({n,end:noteEnds[i]!})).filter(({n})=>!n.tieIn && n.technique!=='dead')
       if(direction)order.sort((a,b)=>direction==='up'?a.n.string-b.n.string:b.n.string-a.n.string)
-      order.forEach(({n,end},i)=>{
-        const onset=time+(direction?i*.014:0)
+      let stroke=0
+      order.forEach(({n,end})=>{
+        const onset=time+(direction && !unpicked(n)?stroke++*.014:0)
         if(onset<end)this.sound(n,onset,.54/Math.sqrt(notes.length),Math.min(time+2.4,end),false,time)
       })
       return
@@ -249,7 +279,15 @@ export class GuitarPlayer implements Output {
     const start=this.currentTime+.01
     if(direction)notes=[...notes].sort((a,b)=>direction==='up'?a.string-b.string:b.string-a.string)
     const spacing=direction?(slow ? .5/Math.max(1,notes.length-1) : .014):0
-    notes.forEach((n,i)=>this.sound(n,start+i*spacing,.54/Math.sqrt(notes.length),start+.85,false,start))
+    notes.forEach((n,i)=>{
+      const link=n.incoming
+      if(notes.length===1 && link){
+        const midi=pitch(n)-n.fret
+        const at=start+.26
+        this.sound({string:n.string,fret:link.from,midi:midi+link.from,outgoing:link},start,.54,at)
+        this.sound({string:n.string,fret:link.to,midi:midi+link.to,incoming:link},at,.54,start+.85)
+      }else this.sound({string:n.string,fret:n.fret,midi:pitch(n)},start+i*spacing,.54/Math.sqrt(notes.length),start+.85,false,start)
+    })
   }
 
   cancel(keepRinging: boolean) {

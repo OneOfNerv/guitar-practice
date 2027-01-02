@@ -14,7 +14,7 @@ function stop(){
 }
 function strike(slow=false){
   stop()
-  if(reduced.matches)return
+  if(reduced.matches || !props.action.contacts.length)return
   const start=performance.now()
   const draw=(now:number)=>{
     const duration=slow?1060:props.action.direction?215:265
@@ -78,7 +78,7 @@ const hit=(s:number)=>props.action.contacts.some(c=>c.string===s)
 </script>
 
 <template>
-  <button class="picking" :title="label+' · 点击慢看拨弦'" :aria-label="'右手拨弦示范 · '+label+' · 慢看拨弦'"
+  <button class="picking" :title="label+(action.contacts.length?' · 点击慢看拨弦':'')" :aria-label="'右手拨弦示范 · '+label+(action.contacts.length?' · 慢看拨弦':'')"
     :disabled="!action.contacts.length" @click="$emit('replay')">
     <span class="heading">右手{{ action.source }}<small v-if="action.contacts.length">慢看<span>拨弦</span></small></span>
     <div class="soundhole" aria-hidden="true" :class="{flipped:mirror}">

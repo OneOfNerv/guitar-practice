@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Grip } from './exercise'
-import { colors, targets, interpolate, transitionSeconds, type Pose } from './pose'
+import { colors, targets, interpolate, connectedPose, transitionSeconds, type Pose } from './pose'
+import type {Connection} from '@guitar/core'
 
-const props = defineProps<{ grip: Grip, mirror: boolean, base?:number }>()
+const props = defineProps<{ grip: Grip, mirror: boolean, base?:number, arrival?:Connection|undefined }>()
 const canvas = ref<HTMLCanvasElement>()
 const markers = ref<HTMLElement[]>([])
 const ghosts = ref<HTMLElement[]>([])
@@ -44,15 +45,15 @@ function draw(pose: Pose) {
 let origin: Pose
 let goal: Pose
 
-function approach(grip: Grip, progress: number) {
+function approach(grip: Grip, progress: number,link?:Connection) {
   if (reduced.matches) return
   if (destination !== grip) {
     cancelAnimationFrame(frame)
-    origin = current
+    origin = link?targets(props.grip):current
     goal = targets(grip)
     destination = grip
   }
-  if (goal) draw(interpolate(origin,goal,progress))
+  if (goal) draw(link?connectedPose(origin,goal,progress,link.kind):interpolate(origin,goal,progress))
 }
 function settle() {
   cancelAnimationFrame(frame)
@@ -65,18 +66,33 @@ function redirect() {
   cancelAnimationFrame(frame)
   destination = props.grip
 }
-defineExpose({ approach, settle, redirect })
+function replay(startGrip:Grip,link:Connection){
+  if(reduced.matches)return settle()
+  cancelAnimationFrame(frame)
+  const from=targets(startGrip)
+  const to=goal=targets(props.grip)
+  destination=props.grip
+  const start=performance.now()
+  const step=(now:number)=>{
+    const t=Math.max(0,(now-start-90)/180)
+    draw(connectedPose(from,to,t,link.kind))
+    if(t<1)frame=requestAnimationFrame(step)
+  }
+  frame=requestAnimationFrame(step)
+}
+defineExpose({ approach, settle, redirect, replay })
 watch(() => props.grip, (grip,previous) => {
   if (grip === destination || reduced.matches) return settle()
   cancelAnimationFrame(frame)
   destination = grip
   const from = current
   const to = goal = targets(grip)
-  const duration = transitionSeconds(previous,grip)*1000
+  const arrival=props.arrival
+  const duration = arrival?240:transitionSeconds(previous,grip)*1000
   const start = performance.now()
   function step(now: number) {
     const t = (now-start)/duration
-    draw(interpolate(from,to,t))
+    draw(arrival?connectedPose(from,to,t,arrival.kind):interpolate(from,to,t))
     if (t < 1) frame = requestAnimationFrame(step)
   }
   frame = requestAnimationFrame(step)

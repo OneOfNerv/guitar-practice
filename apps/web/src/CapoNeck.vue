@@ -44,7 +44,7 @@ watchEffect(()=>{
   <span v-for="f in frets" :key="f.n" class="fret-number" :class="{clamped:f.n===capo}"
     :style="{left:percent(f.mid)}" aria-hidden="true">{{ f.n }}</span>
   <!-- Front view: the lever sits behind the neck. Centre the bar just before the wire. -->
-  <svg class="capo" role="img" :aria-label="'变调夹 · 第 '+capo+' 品'" viewBox="0 0 72 348"
+  <svg v-if="capo" class="capo" role="img" :aria-label="'变调夹 · 第 '+capo+' 品'" viewBox="0 0 72 348"
     preserveAspectRatio="none" :style="{left:percent(view.wire(capo)-54),width:percent(72)}">
     <defs>
       <linearGradient id="capo-metal">

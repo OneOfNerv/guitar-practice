@@ -25,6 +25,9 @@ impl Detector {
     pub fn tune(&mut self, samples: &[f32]) -> Option<f32> {
         self.0.tune(samples)
     }
+    pub fn tracked_pitch(&mut self) -> Option<f32> {
+        self.0.tracked_pitch()
+    }
     // Flat records: onset, last analyzed frame, Hz (zero while pending), quality.
     pub fn drain_events(&mut self) -> Vec<f64> {
         self.0

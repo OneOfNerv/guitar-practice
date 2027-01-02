@@ -1,6 +1,7 @@
 import type {Detection, Judgement, PracticeScore, Target, Verdict} from './contracts'
 import {TempoMap, PPQ} from './transport'
 import {frequencyHz} from './pitch'
+import {unpicked} from './contracts'
 
 export interface Attempt extends Judgement {
   interrupted?:boolean
@@ -19,6 +20,7 @@ type Slot = {
   gap:boolean
   attempts:number
   result?:Attempt
+  wrong?:{cents:number,deltaMs:number}
 }
 export interface Plan {
   mode:'tempo'|'wait'|'rhythm'
@@ -34,7 +36,7 @@ const epsilon=1e-8
 const lookback=.25 // Detector accepts pitch up to 250 ms after onset.
 
 export function followTarget(t:Target,mode:Plan['mode']){
-  if(mode==='rhythm')return t.grade!=='rest' && t.notes.some(n=>!n.tieIn && n.technique!=='dead')
+  if(mode==='rhythm')return t.grade!=='rest' && t.notes.some(n=>!n.tieIn && n.technique!=='dead' && !unpicked(n))
   return t.grade==='single' && t.notes.length===1 && !t.notes[0]!.tieIn && !t.notes[0]!.technique
 }
 
@@ -60,6 +62,7 @@ export class FollowTransport {
   private watermark=-Infinity
   private gapUntil=-Infinity
   private readonly consumed=new Set<number>()
+  private readonly arrivals:number[]=[]
   constructor(score:PracticeScore,readonly plan:Plan,now:number,previous?:FollowTransport) {
     const {from,to,rate,rounds,mode,offsetMs,sampleRate}=plan
     const first=score.bars[from-1], last=score.bars[to-1]
@@ -78,7 +81,9 @@ export class FollowTransport {
     this.start=this.resumeAt-(next?next.iteration*this.span+at(tick):0)
     this.entered=this.resumeAt
     this.end=this.start+rounds*this.span
-    const notes=score.targets.filter(t=>t.start>=first.start && t.start<last.end && followTarget(t,mode))
+    const range=score.targets.filter(t=>t.start>=first.start && t.start<last.end)
+    const notes=range.filter(t=>followTarget(t,mode))
+    for(const t of range)if(t.notes.length && t.notes.every(unpicked))this.arrivals.push(at(t.start))
     if(!notes.length) throw Error(mode==='rhythm'?'所选区间没有可跟练的起音':'所选区间没有可判定的单音')
     for(let i=this.count;i>0;i--) this.clicks.push({time:this.resumeAt-i*this.period,accent:i===this.count})
     for(let iteration=0;iteration<rounds;iteration++){
@@ -160,32 +165,56 @@ export class FollowTransport {
   }
   input(d:Detection){
     const {mode,epoch,sampleRate,offsetMs}=this.plan
-    if((mode==='wait' && this.done) || this.tooFast || d.epoch!==epoch || this.consumed.has(d.onsetFrame)) return
+    if((mode==='wait' && this.done) || this.tooFast || d.epoch!==epoch || (!d.continuous && this.consumed.has(d.onsetFrame))) return
     const raw=d.onsetFrame/sampleRate
     const time=mode==='wait'?raw:raw-offsetMs/1000
     if(mode==='wait' ? raw<this.entered || d.onsetFrame<=this.lastOnset : time<=this.watermark) return
     const slot=mode==='wait'?this.current:this.locate(time)
+    const connected=slot && mode!=='rhythm' && unpicked(slot.target.notes[0]!)
+    if(d.continuous && !connected)return
+    // Left-hand impacts sometimes also trip the attack detector. Do not
+    // count the same arrival twice or charge it to a neighbouring beat.
+    if(!d.continuous && mode!=='wait' && !connected && this.arrivals.length){
+      const at=(time-this.start+this.span)%this.span
+      let lo=0,hi=this.arrivals.length
+      while(lo<hi){
+        const mid=(lo+hi)>>>1
+        if(this.arrivals[mid]!<at)lo=mid+1
+        else hi=mid
+      }
+      const distance=Math.min((this.arrivals[lo]??Infinity)-at,at-(this.arrivals[lo-1]??-Infinity))
+      if(distance<=.09 && (!slot || distance<Math.abs(time-slot.time)))return
+    }
     const reliable=!d.gap && (mode==='rhythm' || (d.hz!==null && d.hz>0 && Number.isFinite(d.hz) && d.confidence>=.8))
     if(!reliable){
       if(slot) {slot.weak=true; if(d.gap && mode!=='wait') slot.gap=true}
       return
     }
-    this.consumed.add(d.onsetFrame)
-    this.lastOnset=d.onsetFrame
+    if(!d.continuous){
+      this.consumed.add(d.onsetFrame)
+      this.lastOnset=d.onsetFrame
+    }
     if(!slot){
       if(time>=this.resumeAt-.18 && time<=this.end+.18) this.extras.push(d)
       return
     }
     if(slot.gap) return
-    slot.attempts++
     const deltaMs=1000*(time-slot.time)
     const timing=Math.abs(deltaMs)<=80+epsilon?'hit':deltaMs<0?'early':'late'
     if(mode==='rhythm'){
+      slot.attempts++
       this.finish(slot,timing,time,{deltaMs})
       return {verdict:timing,deltaMs} as const
     }
     const cents=1200*Math.log2(d.hz!/frequencyHz(slot.target.notes[0]!.midi))
     const correct=Math.abs(cents)<=50+epsilon
+    if(connected && !correct){
+      // The departure and intermediate slide pitches are not attempts.
+      // Allow a later stable landing to supersede an off-pitch plateau.
+      if(mode==='tempo' && deltaMs>=0)slot.wrong??={cents,deltaMs}
+      if(d.continuous || mode==='tempo')return
+    }
+    slot.attempts++
     if(mode==='wait'){
       if(correct) this.finish(slot,'hit',time,{cents})
       return {cents,verdict:correct?'hit':'wrongPitch'} as const
@@ -210,7 +239,10 @@ export class FollowTransport {
     this.watermark=Math.max(this.watermark,frame/this.plan.sampleRate-lookback-this.plan.offsetMs/1000)
     while(this.current && this.current.time+this.current.right<this.watermark-epsilon){
       const s=this.current
-      this.finish(s,s.weak || s.gap?'uncertain':'miss',this.watermark)
+      if(s.wrong && !s.gap){
+        s.attempts++
+        this.finish(s,'wrongPitch',this.watermark,s.wrong)
+      }else this.finish(s,s.weak || s.gap?'uncertain':'miss',this.watermark)
     }
   }
   pause(now:number){

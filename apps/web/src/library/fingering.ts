@@ -1,4 +1,4 @@
-import type {Finger, Note} from '@guitar/core'
+import type {Connection, Finger, Note} from '@guitar/core'
 import type {Grip, Stop} from '../exercise'
 import {dictionary} from '../drills/dictionary'
 
@@ -12,6 +12,27 @@ export interface Fingering {
   display:Grip
   base:number
   source:'原谱指法'|'建议指法'|'全部空弦'|'仅示弦品'|'休止'
+}
+
+// Keep both ends in one neck view. For a fretted pull-off the lower
+// finger must already be down before the higher finger releases.
+export function connectedHand(note:Pick<Note,'string'|'fret'>,link:Connection):Fingering {
+  const {from,to,kind}=link
+  const low=Math.min(from,to),high=Math.max(from,to)
+  const slide=kind==='slide' || kind==='shift'
+  const base=Math.max(0,high-4)
+  const grip:Stop[]=[]
+  const stop=(fret:number,finger:Finger)=>grip.push({string:note.string,fret,finger})
+  if(note.fret){
+    if(slide)stop(note.fret,2)
+    else if(note.fret===low)stop(low,1)
+    else{
+      if(low>base)stop(low,1)
+      stop(high,Math.min(4,Math.max(low?2:1,high-Math.max(base,low-1))) as Finger)
+    }
+  }
+  const origin=note.fret && note.fret<=base?note.fret-1:base
+  return {grip,base:origin,display:grip.map(s=>({...s,fret:s.fret-origin})),source:grip.length?'建议指法':'全部空弦'}
 }
 
 export function fingering(notes:Pick<Note,'string'|'fret'|'finger'>[],previous:Grip=[]):Fingering{

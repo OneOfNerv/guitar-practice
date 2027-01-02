@@ -12,6 +12,48 @@ function event(sec:number,hz:number|null=frequencyHz(64),confidence=1):Detection
   const onsetFrame=Math.round(sec*48000)
   return {epoch:2,onsetFrame,emittedFrame:onsetFrame+4200,hz,confidence,rmsDbfs:-22,gap:false}
 }
+function connected(){
+  const s=score(4)
+  for(const [i,kind] of (['hammer','slide','pull'] as const).entries()){
+    const a=s.targets[i]!.notes[0]!,b=s.targets[i+1]!.notes[0]!
+    b.fret=[2,4,0][i]!
+    b.midi+=b.fret
+    a.outgoing=b.incoming={kind,from:a.fret,to:b.fret,start:i*960,end:(i+1)*960}
+  }
+  return s
+}
+it('requires a fresh first attack but accepts stable arrivals and ignores passing slide pitches',()=>{
+  const run=new FollowTransport(connected(),{...plan,mode:'wait'},0)
+  const tone=(time:number,midi:number)=>run.input({...event(time,frequencyHz(midi)),continuous:true})
+  tone(.1,64)
+  expect(run.results).toHaveLength(0)
+  run.input(event(.2))
+  tone(.3,64)
+  tone(.4,66)
+  tone(.5,67)
+  tone(.6,68)
+  tone(.7,64)
+  expect(run.results.map(r=>r.attempts)).toEqual([1,1,1,1])
+  expect(run.done).toBe(true)
+})
+it('scores landing time and pitch, without extra attacks or automatic credit for a missed landing',()=>{
+  const run=new FollowTransport(connected(),plan,0)
+  run.input(event(run.start))
+  const tone=(time:number,midi:number)=>run.input({...event(run.start+time,frequencyHz(midi)),continuous:true})
+  tone(.61,66)
+  run.input(event(run.start+.55,frequencyHz(66)))
+  tone(1,67)
+  tone(1.03,68)
+  tone(1.53,66)
+  run.processed(run.drainEnd*48000+1)
+  expect(run.results.map(r=>r.verdict)).toEqual(['hit','late','hit','wrongPitch'])
+  expect(run.extras).toHaveLength(0)
+  const rhythm=new FollowTransport(connected(),{...plan,mode:'rhythm'},0)
+  rhythm.input(event(rhythm.start))
+  rhythm.input(event(rhythm.start+.5))
+  expect(rhythm.extras).toHaveLength(0)
+  expect(rhythm.slots).toHaveLength(1)
+})
 it('rhythm judges each chord onset once without pitch, ignoring rests, ties and dead notes',()=>{
   const s=score(6)
   s.targets[0]!.grade='display'

@@ -1,7 +1,7 @@
 import { importer, model } from '@coderline/alphatab/core'
-import { PPQ, TempoMap, type GuitarString, type Note, type PracticeScore, type Target } from '@guitar/core'
+import { PPQ, TempoMap, type Connection, type GuitarString, type Note, type PracticeScore, type Target } from '@guitar/core'
 
-export const parserVersion = 'alphaTab 1.10.0 / gp5-7'
+export const parserVersion = 'alphaTab 1.10.0 / gp5-8'
 const pickingFingers=['P','I','M','A','C'] as const
 const invalid = '曲谱数据不完整或损坏，请检查原文件。'
 const limit = '曲谱过长，最多支持 5000 小节、100000 个事件。'
@@ -114,7 +114,14 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
     if (last?.tick===tick) last.bpm=value
     else if (last?.bpm!==value) tempos.push({tick,bpm:value})
   }
-  const held=new Map<number,{target:Target,note:Note}>()
+  // Some exporters put the H/P bit on every arrival instead of the departure.
+  // Require independent terminal marks before inferring the head of a chain.
+  let trailing=0
+  for(const bar of staff.bars)for(const voice of bar.voices)for(const beat of voice.beats)
+    for(const n of beat.notes)if(n.isHammerPullOrigin && !n.hammerPullDestination && !n.hammerPullOrigin &&
+      beat.previousBeat?.notes.some(p=>p.string===n.string && p.fret!==n.fret))trailing++
+  const held=new Map<number,{target:Target,note:Note,raw:model.Note}>()
+  const marked:{target:Target,note:Note,raw:model.Note}[]=[]
   const occurrences=new Map<number,number>()
   let start=0, count=0
   for (const source of order) {
@@ -145,7 +152,7 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
     }
     if (!groups.size) groups.set(start,[])
     for (const [at,events] of [...groups].sort(([a],[b])=>a-b)) {
-      const notes:Note[]=[]
+      const notes:Note[]=[], originals:model.Note[]=[]
       let until=at, continuation=false
       for (const {beat,until:stop} of events) {
         if (beat.chord?.name && !beat.notes.length) notices.add('仅标注和弦的节奏不推测音高。')
@@ -162,15 +169,31 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
           if (!Number.isInteger(midi) || midi<0 || midi>127 || n.fret<0 || n.fret>36) throw Error(invalid)
           const complex=beat.brushType || beat.tap || beat.slap || beat.pop || beat.hasWhammyBar ||
             beat.isTremolo || beat.vibrato || n.isTieDestination || n.hasBend || n.isPalmMute ||
-            n.isHammerPullOrigin || n.isHammerPullDestination || n.slideInType || n.slideOutType ||
+            n.slideInType || (n.slideOutType && n.slideOutType!==model.SlideOutType.Legato && n.slideOutType!==model.SlideOutType.Shift) ||
             n.isHarmonic || n.isGhost || n.isDead || n.isTrill || n.vibrato || n.isLeftHandTapped
-          if (complex) notices.add('复杂奏法仅作位置提示，示范简化为普通拨弦，死音静音。')
+          if (complex) notices.add('其他复杂奏法简化为普通拨弦，死音静音。')
           const finger=Number(n.leftHandFinger)
           const pickingFinger=pickingFingers[Number(n.rightHandFinger)]
-          notes.push({string,fret:n.fret,midi,tieIn:false,end:stop,
+          const note:Note={string,fret:n.fret,midi,tieIn:false,end:stop,
             ...(pickingFinger && {pickingFinger}),
             ...(n.fret>0 && (finger===1 || finger===2 || finger===3 || finger===4) && {finger}),
-            ...(complex && {technique:n.isDead?'dead':'effect'})})
+            ...(complex && {technique:n.isDead?'dead':'effect'})}
+          if(old && old.note.end===at && old.note.fret!==n.fret && !old.raw.isDead && !n.isDead && !n.isTieDestination){
+            const prev=old.raw
+            let kind:Connection['kind']|undefined, inferred=false
+            if(prev.slideTarget===n && prev.slideOutType===model.SlideOutType.Legato)kind='slide'
+            else if(prev.slideTarget===n && prev.slideOutType===model.SlideOutType.Shift)kind='shift'
+            else if(prev.hammerPullDestination===n)kind=n.fret>prev.fret?'hammer':'pull'
+            else if(n.isHammerPullOrigin && !n.hammerPullOrigin && (!n.hammerPullDestination || trailing>=2)
+              && n.beat.previousBeat===prev.beat && !prev.slideOutType && !prev.isTieDestination){
+              kind=n.fret>prev.fret?'hammer':'pull'
+              inferred=true
+              notices.add('部分击勾弦标记位于落音，已按同弦相邻品位推断，谱面虚线表示推断。')
+            }
+            if(kind)old.note.outgoing=note.incoming={kind,from:prev.fret,to:n.fret,start:old.target.start,end:at,...(inferred && {inferred})}
+          }
+          notes.push(note)
+          originals.push(n)
           until=Math.max(until,stop)
         }
       }
@@ -194,9 +217,21 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
       }
       targets.push(target)
       if (targets.length>100000) throw Error(limit)
-      for (const note of notes) held.set(note.string,{note,target})
+      notes.forEach((note,i)=>{
+        const raw=originals[i]!
+        const entry={note,target,raw}
+        held.set(note.string,entry)
+        if(raw.isHammerPullOrigin || raw.slideOutType)marked.push(entry)
+      })
     }
     start=end
+  }
+  for(const {note,target,raw} of marked){
+    if(!note.outgoing && (raw.slideOutType || !note.incoming) && !note.technique){
+      note.technique='effect'
+      target.grade='display'
+      notices.add('未能配对的奏法仅显示弦品，不参与单音评分。')
+    }
   }
   new TempoMap(tempos)
   return {schema:1,id,trackId:String(index),capo,tuning:[...tuning],tempos,bars,targets,warnings:[...notices]}

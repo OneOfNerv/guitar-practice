@@ -4,8 +4,8 @@ import { click, echo, estimate } from './calibration'
 
 const db = (x:number) => 20*Math.log10(Math.max(x,1e-6))
 type Trial = {method:'speaker'|'tap', frames:number[], samples:number[], signal:Float32Array}
-type Setup = {port:MessagePort,rate:number,epoch:number,tuning:boolean}
-self.onmessage = async ({data:{port,rate,epoch,tuning}}:MessageEvent<Setup>) => {
+type Setup = {port:MessagePort,rate:number,epoch:number,tuning:boolean,legato:boolean}
+self.onmessage = async ({data:{port,rate,epoch,tuning,legato}}:MessageEvent<Setup>) => {
   try {
     await init()
     const dsp=new Detector(rate)
@@ -14,6 +14,7 @@ self.onmessage = async ({data:{port,rate,epoch,tuning}}:MessageEvent<Setup>) => 
     const pulse=click(rate)
     let next:number|undefined, lost=0, last=0, clipUntil=0
     let trial:Trial|undefined
+    let lastPitch=0, lastSample=0, reportedPitch=0
     self.onmessage=({data})=>{
       trial=data.frames ? {...data,samples:[],signal:new Float32Array(Math.round(rate*.5))} : undefined
     }
@@ -21,11 +22,13 @@ self.onmessage = async ({data:{port,rate,epoch,tuning}}:MessageEvent<Setup>) => 
       const {pcm, frame0, pending}=data
       const start=performance.now()
       const gap=data.gap || (next!==undefined && frame0!==next) || pending>=5
-      next=frame0+pcm.length
+      const frameEnd:number=frame0+pcm.length
+      next=frameEnd
       try {
         if (gap || data.epoch!==epoch || data.sampleRate!==rate) {
           lost+=data.drops || 1
           dsp.reset()
+          lastPitch=reportedPitch=0
           trial=undefined
           self.postMessage({gap:true,lost,processedFrame:next})
           return
@@ -42,6 +45,22 @@ self.onmessage = async ({data:{port,rate,epoch,tuning}}:MessageEvent<Setup>) => 
         for(let i=0;i<records.length;i+=4) {
           events.push({epoch,onsetFrame:records[i]!,emittedFrame:records[i+1]!,
             hz:records[i+2] || null,confidence:records[i+3]!,rmsDbfs,gap:false})
+        }
+        // Two consistent windows reject passing pitches during a slide. Date
+        // the observation at the centre of the first 2048/48000 s window.
+        if(legato && dsp.ready() && frameEnd-lastSample>=rate/80){
+          const hz=dsp.level()>dsp.noise()*3.5 ? dsp.tracked_pitch()??0 : 0
+          // A held pitch is one observation, even if another target with
+          // the same pitch comes around after a missed hammer-on.
+          if(!hz && !lastPitch)reportedPitch=0
+          if(hz && lastPitch && Math.abs(1200*Math.log2(hz/lastPitch))<35 &&
+            (!reportedPitch || Math.abs(1200*Math.log2(hz/reportedPitch))>40)){
+            events.push({epoch,continuous:true,onsetFrame:lastSample-Math.round(rate*1024/48000),
+              emittedFrame:frameEnd,hz,confidence:.88,rmsDbfs,gap:false})
+            reportedPitch=hz
+          }
+          lastSample=frameEnd
+          lastPitch=hz
         }
         if (trial) {
           const {frames,signal,samples,method}=trial

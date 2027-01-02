@@ -1,4 +1,4 @@
-import type {GuitarString, Note, Target} from '@guitar/core'
+import {techniqueNames,unpicked,type GuitarString,type Note,type Target} from '@guitar/core'
 
 export const names={P:'拇指',I:'食指',M:'中指',A:'无名指',C:'小指'}
 export type PickingFinger=keyof typeof names
@@ -30,7 +30,9 @@ function assign(notes:Note[]):Contact[]{
 }
 
 export function picking(target:Target,lesson=false,preview=false):Action{
-  const notes=target.notes.filter(n=>!n.tieIn)
+  const notes=target.notes.filter(n=>!n.tieIn && !unpicked(n))
+  const arrival=target.notes.find(unpicked)?.incoming
+  if(!notes.length && arrival)return {label:techniqueNames[arrival.kind]+' · 不再拨',contacts:[],direction:undefined,source:'保持'}
   if(!notes.length)return {label:target.notes.length?'延音':'休止',contacts:[],direction:undefined,source:''}
   const muted=notes.every(n=>n.technique==='dead')
   const preset=lesson && notes.length>1

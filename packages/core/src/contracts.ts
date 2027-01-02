@@ -1,6 +1,19 @@
 export type Tick = number
 export type GuitarString = 1 | 2 | 3 | 4 | 5 | 6
 export type Finger = 1 | 2 | 3 | 4
+// A connection has two timed notes. Shift slides re-pick the destination.
+export interface Connection {
+  kind:'slide'|'shift'|'hammer'|'pull'
+  from:number
+  to:number
+  start:Tick
+  end:Tick
+  inferred?:boolean
+}
+export const techniqueNames={slide:'滑弦',shift:'滑弦再拨',hammer:'击弦',pull:'勾弦'}
+export function unpicked(n:Pick<Note,'incoming'>){
+  return !!n.incoming && n.incoming.kind!=='shift'
+}
 export interface Note {
   string: GuitarString
   fret: number                 // 相对变调夹，0 为空弦
@@ -9,6 +22,8 @@ export interface Note {
   pickingFinger?: 'P'|'I'|'M'|'A'|'C'
   tieIn: boolean
   technique?: string
+  incoming?: Connection
+  outgoing?: Connection
   end?: Tick                 // 独立声部的延音终点
 }
 export interface Target {
@@ -59,6 +74,7 @@ export interface Transport {
 }
 
 export interface Detection {
+  continuous?:boolean         // 稳定音高采样，不代表新拨弦
   epoch: number
   onsetFrame: number           // 首次起音，在 AudioContext 帧域
   emittedFrame: number         // 分析时已读到的最后帧

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
-import type { PracticeScore, Verdict } from '@guitar/core'
+import {techniqueNames,type PracticeScore,type Verdict} from '@guitar/core'
 import {beatCount} from './drills/catalog'
 import type { Step } from './exercise'
 
@@ -39,7 +39,7 @@ const width=computed(()=>{
     const t=props.score.targets[index]!
     gap=Math.min(gap,fraction(Math.min(props.score.targets[index+1]?.start??bar.value.end,bar.value.end))-fraction(t.start))
   }
-  return Math.ceil(32/gap)+64
+  return Math.ceil((links.value.length?50:32)/gap)+64
 })
 watch(()=>props.tick,()=>{
   const el=sheet.value
@@ -89,7 +89,7 @@ function cellLabel(step:Step,index:number){
     return '第 '+barNumber(index)+' 小节 '+beatLabel(index)+' 拍 '+action+' '+step.cue
   }
   if(!step.strokes.length)return '休止 '+beatLabel(index)
-  if(props.imported)return step.strokes.map(n=>n.string+'弦'+n.fret+'品').join('、')
+  if(props.imported)return step.strokes.map(n=>n.string+'弦'+n.fret+'品'+(n.incoming?' '+techniqueNames[n.incoming.kind]+(n.incoming.inferred?'（推断）':''):'')).join('、')
   if(harmony.value)return step.name+' 第 '+(index%4+1)+' 拍'
   return '第 '+(index+1)+' 拍，第 '+step.strokes[0]!.string+' 弦'
 }
@@ -120,6 +120,20 @@ const columns = computed(() => {
     return {step:steps[index]!,index}
   })
 })
+const links=computed(()=>props.imported?columns.value.flatMap(({step,index})=>step.strokes.flatMap(n=>{
+  if(!n.outgoing && !n.incoming)return []
+  const visible=[n.outgoing,n.incoming && n.incoming.start<bar.value.start?n.incoming:undefined]
+  return visible.flatMap(c=>{
+    if(!c)return []
+    const start=Math.max(0,fraction(c.start)),end=Math.min(1,fraction(c.end))
+    const before=c.start<bar.value.start?32:0
+    const slide=c.kind==='slide' || c.kind==='shift'
+    return [{...c,index,letter:slide?'S':c.kind==='hammer'?'H':'P',
+      path:slide?(c.to>c.from?'M0 15L100 3':'M0 3L100 15'):'M0 11Q50 -8 100 11',
+      style:{top:(n.string-1)*20+'%',left:'calc('+(32-before)+'px + (100% - 64px) * '+start+')',
+        width:'calc('+before+'px + (100% - 64px) * '+(end-start)+')'}}]
+  })
+})):[])
 const track = ref<HTMLElement>()
 let last = props.beat
 function move(position: number) {
@@ -160,6 +174,12 @@ const digits = [
       <div ref="sheet" class="window" :class="{wide:paged,stacked:paged && (!!steps[0]?.name || columns.some(c=>c.step.strokes.length>1))}">
         <div ref="track" class="track" :style="paged?{minWidth:width+'px'}:{}" @pointermove="moveDrag" @pointerup="endDrag" @pointercancel="drag=undefined">
           <i v-if="paged" :style="{left:'calc(32px + (100% - 64px) * '+fraction(tick)+')'}"/>
+          <div v-for="(link,i) in links" :key="'link'+i" class="connection" :data-kind="link.kind"
+            :class="{inferred:link.inferred,playing:beat===link.index || score.targets[beat]?.start===link.end}"
+            :style="link.style" aria-hidden="true">
+            <svg viewBox="0 0 100 18" preserveAspectRatio="none"><path :d="link.path"/></svg>
+            <strong>{{ link.letter }}</strong>
+          </div>
           <button v-for="({step,index},i) in columns" :key="i"
             :class="{ bar:harmony && index%4===0, chosen:selected(index), outside: !paged && (index<begin || index>=end) }"
             :style="paged?{left:'calc(32px + (100% - 64px) * '+fraction(score.targets[index]!.start)+')'}:{}"
@@ -263,6 +283,14 @@ button:hover { color: var(--accent) }
 .wide button[aria-current]::before { display:none }
 .wide i { position:absolute; height:130%; top:-15%; width:2px; background:var(--accent); pointer-events:none }
 .wide span { font:italic bold 16px Georgia,serif }
+.connection{position:absolute;height:18px;transform:translateY(-50%);pointer-events:none;color:#713d1c}
+.connection svg{width:100%;height:100%;display:block}
+.connection path{vector-effect:non-scaling-stroke;stroke-width:1.7}
+.connection.inferred path{stroke-dasharray:3 3}
+.connection strong{position:absolute;left:50%;bottom:calc(50% + 5px);transform:translateX(-50%);min-width:0;color:inherit;font:bold 12px/1 Georgia,serif;background:#fffdf7;padding:0 2px;border-radius:3px}
+.connection.playing{color:var(--accent)}
+.connection.playing strong{color:white;background:var(--accent)}
+@media(max-height:560px){.connection strong{font-size:10px;bottom:calc(50% + 3px)}}
 .clef text { text-anchor:middle; font:bold 31px Georgia; fill:currentColor; stroke:none }
 em,small { position:absolute; left:50%; transform:translateX(-50%); top:calc(100% + min(2.8svh,23px)); font:italic 16px Georgia; color:var(--muted) }
 em { font:bold 15px system-ui; color:#ac4214 }

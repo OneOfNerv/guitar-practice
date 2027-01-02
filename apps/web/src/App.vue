@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onUnmounted, watch, reactive } from 'vue'
+import { computed, ref, onUnmounted, watch, reactive, nextTick } from 'vue'
 import { strings as standard, usePracticeSettings } from './preview'
 import { storeToRefs } from 'pinia'
 import FretHand from './FretHand.vue'
@@ -7,10 +7,10 @@ import CapoNeck from './CapoNeck.vue'
 import PickingHand from './PickingHand.vue'
 import {picking} from './picking'
 import { lessonScore } from './lesson'
-import { PPQ, SimulatedInput, frequencyHz, type GuitarString, type PracticeScore, type Attempt, type Verdict } from '@guitar/core'
+import { PPQ, SimulatedInput, frequencyHz, techniqueNames, type GuitarString, type PracticeScore, type Attempt, type Verdict } from '@guitar/core'
 import FollowPanel from './library/FollowPanel.vue'
 import {chordPractice,songMode,songModes,type SongMode} from './library/songPractice'
-import {fingering,type Fingering} from './library/fingering'
+import {connectedHand,fingering,type Fingering} from './library/fingering'
 import ChordCoach from './library/ChordCoach.vue'
 import HandTab from './HandTab.vue'
 import { PracticeSession } from './session'
@@ -38,6 +38,14 @@ const arrangement=computed(()=>chordPractice(props.song!.score))
 const writtenChords=computed(()=>{
   const labels=props.song!.score.targets.flatMap(t=>t.chordLabel?[t.chordLabel]:[])
   return {count:labels.length,names:[...new Set(labels)]}
+})
+const connections=computed(()=>{
+  const counts={slide:0,hammer:0,pull:0,inferred:0}
+  for(const t of props.song!.score.targets)for(const {incoming:c} of t.notes)if(c){
+    counts[c.kind==='shift'?'slide':c.kind]++
+    if(c.inferred)counts.inferred++
+  }
+  return counts.slide+counts.hammer+counts.pull?counts:undefined
 })
 const mode=ref(props.song?'曲谱':byTitle.has(requested)||Object.hasOwn(lessons,requested)?requested:'空弦练习')
 const fallback:Recipe={name:'',pattern:restored?.pattern??read('pattern',defaultPattern),division:1,bpm:80}
@@ -131,8 +139,19 @@ const shapeNow=computed(()=>{
   if(!chordView.value && (!shape?.chordLabel || tick.value<shape.start || tick.value>=shape.end))return
   return shape
 })
-const singleHand=computed(()=>fingering(score.value.targets[beat.value]!.notes.filter(n=>n.technique!=='dead')))
+const connectedHands=computed(()=>score.value.targets.map(t=>{
+  const n=t.notes[0]
+  const link=n?.incoming??n?.outgoing
+  if(n && link && t.notes.length===1)return connectedHand(n,link)
+}))
+const singleHand=computed(()=>connectedHands.value[beat.value]??fingering(score.value.targets[beat.value]!.notes.filter(n=>n.technique!=='dead')))
+const connection=computed(()=>{
+  if(!imported || preview.value)return
+  const n=score.value.targets[beat.value]!.notes.find(n=>n.incoming || n.outgoing)
+  return n?.incoming??n?.outgoing
+})
 const fingeringNow=computed(()=>{
+  if(connection.value)return singleHand.value
   if(shapeNow.value)return fingerings.value[coachIndex.value]
   if(imported && notes.value.length && !preview.value)return singleHand.value
 })
@@ -163,13 +182,14 @@ const strings=computed(()=>standard.map(s=>{
   return {id:s.id,name:names[n%12]!+(Math.floor(n/12)-1)}
 }))
 const fretBase=computed(()=>fingeringNow.value?.base??Math.max(4,...notes.value.map(n=>n.fret))-4)
-const neck=computed(()=>neckView(score.value.capo,score.value.capo?fretBase.value:0))
+const dynamicNeck=computed(()=>imported && !!(score.value.capo || fretBase.value))
+const neck=computed(()=>neckView(score.value.capo,dynamicNeck.value?fretBase.value:0))
 const pct=(x:number)=>x/2172*100+'%'
 const stringStart=computed(()=>pct(Math.max(0,neck.value.wire(score.value.capo))))
 function marker(fret:number){
   const relative=fret-fretBase.value
   if(!fret)return stringStart.value
-  if(score.value.capo)return pct(neck.value.offset+neck.value.scale*contactX(relative))
+  if(dynamicNeck.value)return pct(neck.value.offset+neck.value.scale*contactX(relative))
   return relative>0?pct(contactX(relative)):'38.2%'
 }
 const selectedName = computed(() => names[midi.value % 12]! + (Math.floor(midi.value / 12)-1))
@@ -281,6 +301,7 @@ function show(at: number) {
     barIndex.value=indexAt(score.value.bars,at)
     const previous=beat.value
     beat.value=indexAt(score.value.targets,at)
+    if(previous===beat.value && (playing.value || following.value) && connection.value)approachConnection(at)
     if(chordView.value && previous===beat.value && (playing.value || following.value))approachChord(at)
     return beat.value
   }
@@ -289,6 +310,16 @@ function show(at: number) {
   beat.value = Math.floor(position)
   tab.value?.move(position)
   return position
+}
+function approachConnection(at:number){
+  const link=score.value.targets[beat.value]!.notes[0]?.outgoing
+  const next=connectedHands.value[beat.value+1]
+  if(!link || !next || link.end>=score.value.bars[to.value-1]!.end ||
+    score.value.targets[beat.value+1]?.start!==link.end || !hand.value)return
+  const map=session.transport.map
+  const seconds=(tick:number)=>(map.seconds(link.end)-map.seconds(tick))/rate.value
+  const duration=Math.min(.22,seconds(link.start)*.68)
+  if(seconds(at)<duration)hand.value.approach(next.display,1-seconds(at)/duration,link)
 }
 function approachChord(at:number){
   const target=score.value.targets[beat.value]!
@@ -369,6 +400,12 @@ function locate(index: number) {
 }
 function select(index: number) {
   locate(index)
+  const note=current.value.strokes[0]
+  const link=note?.incoming
+  if(link && current.value.strokes.length===1){
+    const source=connectedHand({string:note.string,fret:link.from},link)
+    void nextTick(()=>hand.value?.replay(source.display,link))
+  }
   void audition(current.value.strokes)
 }
 function pick(string: GuitarString) {
@@ -716,7 +753,8 @@ onUnmounted(() => {
         <template v-if="noChords">区间内没有可练手型，请换小节或轨道</template>
         <template v-else>
         第 {{ barIndex+1 }} 小节<template v-if="drill"> · {{ count }} 拍</template><template v-if="score.capo"> · 夹 {{ score.capo }} 品</template>
-        <template v-if="fretBase"> · 第 {{ score.capo+fretBase+1 }} 品起</template>
+        <template v-if="fretBase && !connection"> · 第 {{ score.capo+fretBase+1 }} 品起</template>
+        <template v-if="connection"> · {{ techniqueNames[connection.kind] }} {{ connection.from }}→{{ connection.to }}</template>
         <template v-if="!chordView && shapeNow?.chordLabel"> · {{ shapeNow.chordLabel }}</template>
         <template v-if="rhythmView"> · 按 × 跟拍</template>
         <template v-if="chordView"> · {{ chordIndices.length }} 组手型</template>
@@ -725,8 +763,9 @@ onUnmounted(() => {
       <div class="neck">
       <div class="guitar" :class="{ mirror }" :style="{'--string-start':stringStart}">
         <FretHand v-if="showHand" ref="hand" v-show="!preview || harmony || imported" :grip="fingeringNow?.display??current.grip" :mirror="mirror"
+          :arrival="connection && score.targets[beat]!.notes[0]?.incoming"
           :base="imported?score.capo+fretBase:0" :style="{left:pct(neck.offset),width:neck.scale*100+'%'}" />
-        <CapoNeck v-if="score.capo" :capo="score.capo" :base="fretBase" />
+        <CapoNeck v-if="dynamicNeck" :capo="score.capo" :base="fretBase" />
         <img v-else src="./assets/acoustic.png" alt="六弦木吉他指板" draggable="false">
         <template v-if="imported">
           <span v-for="n in showHand?notes.filter(n=>!n.fret):notes" :key="n.string" class="spot"
@@ -768,6 +807,10 @@ onUnmounted(() => {
       <p v-if="writtenChords.count">原谱和弦标注 {{ writtenChords.count }} 处 · {{ writtenChords.names.join('、') }}</p>
       <p v-else>这条轨道没有和弦名标注。显示的和弦名按实际音高推算。</p>
       <p v-if="shapeNow?.source">{{ shapeNow.chordLabel }} · {{ shapeNow.source }} · {{ fingeringNow?.source }}</p>
+      <template v-if="connections">
+        <p>S 滑弦 {{ connections.slide }} 处 · H 击弦 {{ connections.hammer }} 处 · P 勾弦 {{ connections.pull }} 处<template v-if="connections.inferred">（含 {{ connections.inferred }} 处推断）</template></p>
+        <p>连奏时只拨起音，点击落音可试听两个音。标有“滑弦再拨”时，滑到目标品后再拨一次。</p>
+      </template>
       <p>指板上的彩色数字 1–4 依次代表食指、中指、无名指、小指，0 为空弦。指板和按弦提示显示实际品位。<template v-if="score.capo">六线谱从变调夹起算，谱上 1 品对应琴颈第 {{ score.capo+1 }} 品。</template></p>
       <p v-if="chordView">原谱和弦图与拨弦吻合时，按图示范。只有和弦名时，尝试匹配和弦库手型。没有标注时，按实际音高推算和弦名，仅供参考。</p>
       <p v-for="w in score.warnings" :key="w">{{ w }}</p>

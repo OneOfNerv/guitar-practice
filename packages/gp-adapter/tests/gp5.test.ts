@@ -5,6 +5,46 @@ import { PracticeTransport, TempoMap, type Cue } from '@guitar/core'
 import { readGp5 } from '../src'
 
 const bytes=readFileSync(new URL('./study.gp5',import.meta.url))
+it('keeps same-string connections separate on each repeat, including a trailing H/P mark',()=>{
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  const beats=parsed.tracks[0]!.staves[0]!.bars[2]!.voices[0]!.beats
+  const a=beats[0]!.notes[0]!, b=beats[1]!.notes[0]!, c=beats[2]!.notes[0]!
+  a.fret=2
+  b.fret=5
+  a.slideOutType=model.SlideOutType.Legato
+  a.slideTarget=b
+  b.slideOrigin=a
+  c.isHammerPullOrigin=true
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try{
+    const {targets}=readGp5(bytes).convert(0,'test')
+    for(const i of [3,10]){
+      const start=targets[i]!.start
+      const first=targets[i]!.notes[0]!, middle=targets[i+1]!.notes[0]!, last=targets[i+2]!.notes[0]!
+      expect(first.outgoing).toEqual({kind:'slide',from:2,to:5,start,end:start+320})
+      expect(middle.incoming).toEqual(first.outgoing)
+      expect(last.incoming).toMatchObject({kind:'pull',from:5,to:0,inferred:true})
+      expect(targets.slice(i,i+3).map(t=>t.grade)).toEqual(['single','single','single'])
+    }
+  }finally{loader.mockRestore()}
+})
+it('uses a written hammer then pull without adding an inferred attack',()=>{
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  const beats=parsed.tracks[0]!.staves[0]!.bars[2]!.voices[0]!.beats
+  beats[1]!.notes[0]!.fret=2
+  for(const i of [0,1]){
+    const a=beats[i]!.notes[0]!,b=beats[i+1]!.notes[0]!
+    a.isHammerPullOrigin=true
+    a.hammerPullDestination=b
+    b.hammerPullOrigin=a
+  }
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try{
+    const {targets}=readGp5(bytes).convert(0,'test')
+    expect(targets.slice(3,6).map(t=>t.notes[0]!.incoming?.kind)).toEqual([undefined,'hammer','pull'])
+    expect(targets[4]!.notes[0]!.incoming?.inferred).toBeUndefined()
+  }finally{loader.mockRestore()}
+})
 it('uses an explicit first-beat tempo instead of the duplicated GP5 header',()=>{
   const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
   const changes=parsed.masterBars[0]!.tempoAutomations

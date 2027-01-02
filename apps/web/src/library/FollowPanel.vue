@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,shallowRef,watch,nextTick} from 'vue'
-import {FollowTransport,followTarget,type Attempt,type Plan,type PracticeScore} from '@guitar/core'
+import {FollowTransport,followTarget,techniqueNames,unpicked,type Attempt,type Plan,type PracticeScore} from '@guitar/core'
 import {Session,type Report} from '../audio/session'
 import {click} from '../audio/calibration'
 import FollowReport from './FollowReport.vue'
@@ -19,6 +19,8 @@ function open(){
 defineExpose({open})
 watch([mode,rounds,()=>props.from,()=>props.to],()=>{paused.value=undefined})
 const eligible=computed(()=>props.score.targets.some(t=>followTarget(t,mode.value) &&
+  t.start>=props.score.bars[props.from-1]!.start && t.start<props.score.bars[props.to-1]!.end))
+const legato=computed(()=>props.score.targets.some(t=>t.notes.some(unpicked) &&
   t.start>=props.score.bars[props.from-1]!.start && t.start<props.score.bars[props.to-1]!.end))
 const names=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B']
 const name=(midi:number)=>names[midi%12]!+(Math.floor(midi/12)-1)
@@ -84,7 +86,8 @@ function draw(){
   if(mode.value==='wait'){
     const n=run.current?.target.notes[0]
     if(!n) return finish('跟练完成')
-    if(!unhealthy) status.value=prefix+'请弹 '+name(n.midi)+'（谱面 '+n.string+' 弦 '+n.fret+' 品）'
+    const cue=n.incoming?techniqueNames[n.incoming.kind]+'到':'请弹'
+    if(!unhealthy) status.value=prefix+cue+' '+name(n.midi)+'（谱面 '+n.string+' 弦 '+n.fret+' 品）'
     return
   }
   if(!unhealthy) status.value=prefix+(count?'预备 '+count:now>=run.end?'正在结算':'按拍弹奏')
@@ -177,7 +180,7 @@ function begin(resume=false){
   try {
     const source:Session=new Session(++epoch,data=>{if(mic===source) receive(data)})
     mic=source
-    void source.start(()=>{})
+    void source.start(()=>{},legato.value && mode.value!=='rhythm'?'legato':'events')
   } catch { finish('无法启动音频，请检查浏览器和设备') }
 }
 function skip(){
@@ -207,7 +210,7 @@ onUnmounted(()=>finish(''))
     </div>
     <b v-if="songTitle">{{ songTitle }}</b>
     <p>第 {{ from }}–{{ to }} 小节 · {{ bpm?bpm+' BPM':rate+'×' }} · 仅在本机分析，不录音</p>
-    <p v-if="timingOnly">按谱面每组音拨一次或扫一次。只判断起音早晚，音高和和弦清晰度请录音自检。</p>
+    <p v-if="timingOnly">只判断拨弦起音早晚，连奏落音无需再拨。音高和和弦清晰度请录音自检。</p>
     <p v-else-if="songTitle">跟练时，指板显示左手指法，亮弦提示当前拨弦。手型和和弦名可由弦品推算，仅供参考。</p>
     <p v-if="rhythm">用节拍跟练检查起音时机。重音、拨向和休止时的余音请录音自检。</p>
     <div v-if="status" role="status">
@@ -232,7 +235,8 @@ onUnmounted(()=>finish(''))
         </div>
         <small>预备一小节，跟随蓝线弹奏。请戴耳机避免串音。按当前路线选择<a href="?audio">校准记录</a>。</small>
       </template>
-      <small v-else>每次拨弦只推进一音，休止、延音与和弦自动略过。只判断音高，无法识别实际用弦。</small>
+      <small v-else-if="!legato">每次拨弦只推进一音，休止、延音与和弦自动略过。只判断音高，无法识别实际用弦。</small>
+      <small v-if="legato && !timingOnly">滑弦、击弦和勾弦可直接连奏。按稳定的落音{{ mode==='tempo'?'和到达时间':'' }}评分，无法判断实际指法。</small>
     </fieldset>
     <p v-if="!eligible">区间内没有可判定的{{ timingOnly?'起音':'单音' }}，请调整小节或播放示范。</p>
     <div class="row actions">
