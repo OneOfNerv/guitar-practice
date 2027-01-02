@@ -138,7 +138,8 @@ async function discard(entry:Entry){
       <p v-if="busy" role="status">正在读取曲谱…</p>
       <section v-else-if="info" class="glass">
         <h2>{{ info.title || filename }}</h2>
-        <p>{{ filename }} · 选择练习轨道</p>
+        <p>{{ filename }} · 起始 {{ info.initialBpm }} BPM · {{ info.meter }} 拍</p>
+        <b>选择练习轨道</b>
         <label v-for="t in info.tracks" :key="t.index" class="track">
           <input type="radio" v-model="index" :value="t.index" :disabled="!!t.reason">
           <span>{{ t.index+1 }} · {{ t.name }}<small>{{ t.reason || '六弦 · 变调夹 '+t.capo+' 品' }}</small></span>

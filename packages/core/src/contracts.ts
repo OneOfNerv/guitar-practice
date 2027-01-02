@@ -18,6 +18,7 @@ export interface Target {
   end: Tick
   notes: Note[]
   chordLabel?: string
+  chordFrets?: number[]        // 和弦图，按第 1 至 6 弦，-1 为不弹，仅用于左手示范
   direction?: 'up'|'down'
   accent?: boolean
   grade: 'single' | 'display' | 'rest'

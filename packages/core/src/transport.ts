@@ -4,7 +4,7 @@ import type { PracticeScore, RangeTicks, Snapshot, Transport, Detection } from '
 export const PPQ = 960
 
 export class TempoMap {
-  private readonly segments: { tick: number, sec: number, scale: number }[] = []
+  private readonly segments: { tick: number, sec: number, scale: number, bpm: number }[] = []
 
   constructor(points: PracticeScore['tempos']) {
     if (points[0]?.tick !== 0) throw new RangeError('Tempo must start at zero')
@@ -13,7 +13,7 @@ export class TempoMap {
       if (!Number.isFinite(bpm) || bpm <= 0 || !Number.isSafeInteger(tick) || (last && tick <= last.tick))
         throw new RangeError('Invalid tempo segment')
       const sec = last ? last.sec + (tick-last.tick)*last.scale : 0
-      this.segments.push({tick,sec,scale:60/(PPQ*bpm)})
+      this.segments.push({tick,sec,scale:60/(PPQ*bpm),bpm})
     }
   }
 
@@ -25,6 +25,10 @@ export class TempoMap {
       else hi = mid
     }
     return this.segments[lo]!
+  }
+
+  bpmAt(tick: number) {
+    return this.find('tick',tick).bpm
   }
 
   seconds(tick: number) {

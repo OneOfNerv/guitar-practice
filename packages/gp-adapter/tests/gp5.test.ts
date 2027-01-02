@@ -5,6 +5,52 @@ import { PracticeTransport, TempoMap, type Cue } from '@guitar/core'
 import { readGp5 } from '../src'
 
 const bytes=readFileSync(new URL('./study.gp5',import.meta.url))
+it('uses an explicit first-beat tempo instead of the duplicated GP5 header',()=>{
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  const changes=parsed.masterBars[0]!.tempoAutomations
+  const change=new model.Automation()
+  change.value=67
+  change.ratioPosition=0
+  changes.splice(1,0,change)
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try{
+    const file=readGp5(bytes)
+    expect(file.info).toMatchObject({initialBpm:67,meter:'4/4'})
+    const map=new TempoMap(file.convert(0,'test').tempos)
+    expect(map.bpmAt(0)).toBe(67)
+    expect(map.bpmAt(5279)).toBe(67)
+    expect(map.bpmAt(5280)).toBe(120)
+    expect(map.bpmAt(8160)).toBe(67)
+  }finally{loader.mockRestore()}
+})
+it('keeps a chord name over a rest without creating an attack',()=>{
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  const staff=parsed.tracks[0]!.staves[0]!
+  const chord=new model.Chord()
+  chord.name='G'
+  staff.addChord('g',chord)
+  staff.bars[1]!.voices[0]!.beats.at(-1)!.chordId='g'
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try{
+    const target=readGp5(bytes).convert(0,'test').targets[2]!
+    expect(target).toMatchObject({chordLabel:'G',grade:'rest',notes:[]})
+  }finally{loader.mockRestore()}
+})
+it('keeps GP5 chord diagrams separate from the played notes',()=>{
+  const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
+  const staff=parsed.tracks[0]!.staves[0]!
+  const chord=new model.Chord()
+  chord.name='C'
+  chord.strings=[-1,3,2,0,1,0]
+  staff.addChord('diagram',chord)
+  staff.bars[0]!.voices[0]!.beats[0]!.chordId='diagram'
+  const loader=vi.spyOn(importer.ScoreLoader,'loadScoreFromBytes').mockReturnValueOnce(parsed)
+  try{
+    const first=readGp5(bytes).convert(0,'test').targets[0]!
+    expect(first.chordFrets).toEqual([0,1,0,2,3,-1])
+    expect(first.notes).toHaveLength(1)
+  }finally{loader.mockRestore()}
+})
 it('preserves GP5 thumb, right-hand fingers, stroke and brush direction',()=>{
   const parsed=importer.ScoreLoader.loadScoreFromBytes(bytes)
   const bars=parsed.tracks[0]!.staves[0]!.bars

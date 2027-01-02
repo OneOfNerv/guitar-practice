@@ -250,24 +250,23 @@ function model(canvas:HTMLCanvasElement,picking:boolean){
 }
 
 export function createHand(canvas:HTMLCanvasElement){
-  const hand=model(canvas,false)
+  const hand=canvas.getContext('webgl2',{alpha:true,antialias:true})
+    ?model(canvas,false):projectHand(canvas,false)
   return {pose:(pose:Pose)=>hand.draw(fretRig(pose)),dispose:hand.dispose}
 }
 export function createPickingHand(canvas:HTMLCanvasElement){
   const hand=canvas.getContext('webgl2',{alpha:true,antialias:true})
-    ?model(canvas,true):projectPickingHand(canvas)
+    ?model(canvas,true):projectHand(canvas,true)
   return {pose:(tips:PickTip[],wrist:number)=>hand.draw(pickRig(tips,wrist)),dispose:hand.dispose}
 }
 
-
-
-// Preserve the picking demonstration on devices without WebGL. Project
-// the same joints onto the sound hole so contact and timing remain identical.
-function projectPickingHand(canvas:HTMLCanvasElement){
-  canvas.width=564
-  canvas.height=360
+// Project the same joints in the same camera on devices without WebGL.
+function projectHand(canvas:HTMLCanvasElement,picking:boolean){
+  canvas.width=picking?564:1080
+  canvas.height=picking?360:724
   const ctx=canvas.getContext('2d')!
-  ctx.scale(2,2)
+  if(picking)ctx.scale(2,2)
+  else ctx.translate(-730,0)
   ctx.lineCap=ctx.lineJoin='round'
   const stroke=(points:Vector3[],width:number,color:string,dy=0)=>{
     ctx.beginPath()
@@ -278,19 +277,25 @@ function projectPickingHand(canvas:HTMLCanvasElement){
   }
   return {
     draw({palm,fingers}:Rig){
-      ctx.clearRect(0,0,282,180)
+      if(picking)ctx.clearRect(0,0,282,180)
+      else {
+        ctx.clearRect(730,0,1080,724)
+        stroke(fingers.map(f=>f.joints[0]),112,'#eab789')
+      }
       for(const {joints,radius} of [...fingers].reverse()){
         for(let i=0;i<3;i++){
           const segment=joints.slice(i,i+2)
           const width=radius*(2-i*.19)
           stroke(segment,width,'#a26441')
-          stroke(segment,width*.85,'#e3ad7f',-1)
+          stroke(segment,width*.85,'#e3ad7f',-width*.04)
           stroke(segment,width*.26,'#ffe0bc',-width*.24)
         }
       }
-      stroke(palm,109,'#eab789')
-      stroke(fingers.slice(0,4).map(f=>f.joints[0]),32,'#eab789')
+      if(picking){
+        stroke(palm,109,'#eab789')
+        stroke(fingers.slice(0,4).map(f=>f.joints[0]),32,'#eab789')
+      }
     },
-    dispose(){ctx.clearRect(0,0,282,180)}
+    dispose(){ctx.resetTransform();ctx.clearRect(0,0,canvas.width,canvas.height)}
   }
 }

@@ -1,7 +1,7 @@
 import { importer, model } from '@coderline/alphatab/core'
 import { PPQ, TempoMap, type GuitarString, type Note, type PracticeScore, type Target } from '@guitar/core'
 
-export const parserVersion = 'alphaTab 1.10.0 / gp5-5'
+export const parserVersion = 'alphaTab 1.10.0 / gp5-7'
 const pickingFingers=['P','I','M','A','C'] as const
 const invalid = '曲谱数据不完整或损坏，请检查原文件。'
 const limit = '曲谱过长，最多支持 5000 小节、100000 个事件。'
@@ -29,6 +29,16 @@ function orderOf(bars: model.MasterBar[]) {
   return open < 0 ? order : null
 }
 
+function tempoChanges(bar:model.MasterBar){
+  const changes=bar.tempoAutomations.filter(a=>a.value>0)
+  // alphaTab 1.10 appends a copy of the GP5 header tempo after the beat
+  // events. It must not overwrite an explicit change on the first beat.
+  const first=changes[0],last=changes.at(-1)
+  if(!bar.index && first && last && first!==last && first.ratioPosition===0 &&
+    last.ratioPosition===0 && last.value===first.value)changes.pop()
+  return changes.sort((a,b)=>a.ratioPosition-b.ratioPosition)
+}
+
 export function readGp5(bytes: Uint8Array) {
   if (bytes.length > 10*1024*1024) throw Error('文件超过 10 MiB，请选择较小的 GP5。')
   if (bytes[0] !== 24 || !/^FICHIER GUITAR PRO v5\.(00|10)$/.test(String.fromCharCode(...bytes.subarray(1,25))))
@@ -40,6 +50,9 @@ export function readGp5(bytes: Uint8Array) {
   if (!bars.length || !score.tracks.length) throw Error(invalid)
   if (bars.length > 5000) throw Error(limit)
   const order = orderOf(bars)
+  const first=bars[0]!
+  const initialBpm=tempoChanges(first).filter(a=>a.ratioPosition===0).at(-1)?.value ?? score.tempo
+  const meter=first.timeSignatureNumerator+'/'+first.timeSignatureDenominator
   const tracks = score.tracks.map((t,index)=>{
     const s = t.staves[0]!
     const reason = s.isPercussion ? '打击乐' : s.tuning.length !== 6 ? '需要六弦轨'
@@ -47,7 +60,7 @@ export function readGp5(bytes: Uint8Array) {
     return {index,name:t.name.trim() || '轨道 '+(index+1),reason,capo:s.capo,tuning:s.tuning}
   })
   return {
-    info:{title:score.title.trim(), tracks, needsWritten:!order},
+    info:{title:score.title.trim(), tracks, needsWritten:!order,initialBpm,meter},
     convert(index:number, id:string, written=false) {
       if (tracks[index]?.reason !== '') throw Error('请选择可用的六弦轨道。')
       if (!order && !written) throw Error('请确认按书写顺序预览。')
@@ -90,8 +103,8 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
     }
     if (m.tripletFeel) notices.add('摇摆节奏按谱面时值示范。')
     const initial=bpm
-    const changes=m.tempoAutomations.slice().sort((a,b)=>a.ratioPosition-b.ratioPosition)
-    for (const a of changes) if (a.value>0) bpm=a.value
+    const changes=tempoChanges(m)
+    for (const a of changes) bpm=a.value
     return {num,den,full,length,initial,changes}
   })
   const tempos:PracticeScore['tempos']=[], bars:PracticeScore['bars']=[], targets:Target[]=[]
@@ -171,8 +184,14 @@ function convert(score:model.Score,index:number,id:string,order:number[],written
       if(stroke)target.direction=stroke.brushType
         ? (stroke.brushType===model.BrushType.BrushUp || stroke.brushType===model.BrushType.ArpeggioUp?'up':'down')
         : (stroke.pickStroke===model.PickStroke.Up?'up':'down')
-      const label=events.find(e=>e.beat.notes.length && e.beat.chord?.name.trim())?.beat.chord?.name.trim()
-      if(label)target.chordLabel=label
+      const chord=events.find(e=>e.beat.notes.length && e.beat.chord?.name.trim())?.beat.chord
+        ?? events.find(e=>e.beat.chord?.name.trim())?.beat.chord
+      if(chord){
+        target.chordLabel=chord.name.trim()
+        // GP5 diagrams run from the lowest string to the highest.
+        if(chord.strings.length===6 && chord.strings.every(f=>Number.isInteger(f) && f>=-1 && f<=36))
+          target.chordFrets=chord.strings.slice().reverse()
+      }
       targets.push(target)
       if (targets.length>100000) throw Error(limit)
       for (const note of notes) held.set(note.string,{note,target})

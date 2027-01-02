@@ -1,7 +1,9 @@
-import type {Note, PracticeScore, Target} from '@guitar/core'
+import {STANDARD_TUNING,type GuitarString,type Note,type PracticeScore,type Target} from '@guitar/core'
+import {dictionary} from '../drills/dictionary'
 
 export const songModes=['曲谱','节奏练习','和弦练习'] as const
 export type SongMode=typeof songModes[number]
+export type SongShape=Target & {source?:'原谱和弦图'|'和弦库手型'|'原谱和弦名'|'推算和弦'}
 export function songMode(value?:string|null):SongMode{
   return songModes.find(m=>m===value)??'曲谱'
 }
@@ -33,14 +35,44 @@ function halfBarChange(source:PracticeScore,index:number,bar:PracticeScore['bars
     if(hand.has(n.string) && hand.get(n.string)!==n.fret)return
     hand.set(n.string,n.fret)
   }
+  // Picking a different subset of a written chord doesn't change the grip.
+  const first=source.targets[index]
+  if(first?.chordLabel && matchingDiagram(source,first,[...left,...right]))return
   if(left.size>=3 && right.size>=3 &&
     (left.size!==right.size || [...left].some(([s,f])=>right.get(s)!==f)))return mid
+}
+
+// Older library entries kept only the GP5 label. Use a known open shape
+// only for standard tuning and only when all the written notes agree.
+function matchingDiagram(source:PracticeScore,first:Target,played:[number,number][]){
+  const fits=(frets:number[])=>played.every(([string,fret])=>frets[string-1]===fret)
+  if(first.chordFrets){
+    // Some GP5 writers store the diagram in the opposite string order.
+    const frets=first.chordFrets
+    if(fits(frets))return frets
+    const reversed=frets.slice().reverse()
+    return fits(reversed)?reversed:undefined
+  }
+  if(!source.tuning.every((n,i)=>n===STANDARD_TUNING[i]))return
+  const chord=dictionary.find(c=>c.name===first.chordLabel)
+  if(!chord)return
+  const frets=source.tuning.map((_,i)=>i+1>chord.bass?-1:chord.grip.find(p=>p.string===i+1)?.fret??0)
+  return fits(frets)?frets:undefined
+}
+
+function heldShape(source:PracticeScore,shape:Target,frets:number[]){
+  const notes=shape.notes.slice()
+  frets.forEach((fret,i)=>{
+    if(fret<0 || notes.some(n=>n.string===i+1))return
+    notes.push({string:(i+1) as GuitarString,fret,midi:source.tuning[i]!+source.capo+fret,tieIn:false,end:shape.end})
+  })
+  return {...shape,notes:notes.sort((a,b)=>b.string-a.string)}
 }
 
 // Keep the original bar/tempo map. Collapse compatible runs of picked notes
 // to a single grip, never borrowing strings from a different bar or track.
 export function chordPractice(source:PracticeScore){
-  const targets:Target[]=[], inferred=new Set<string>()
+  const targets:Target[]=[], picked=new Set<string>(), hands=new Map<string,SongShape>()
   let index=0
   for(const bar of source.bars){
     const split=halfBarChange(source,index,bar)
@@ -52,11 +84,20 @@ export function chordPractice(source:PracticeScore){
     const grip=new Map<number,Note>()
     let first:Target|undefined, end=0, mutedBass=false
     function flush(){
-      if(first && (grip.size>=3 || (grip.size>=2 && (first.notes.length>1 || mutedBass)))){
+      const diagram=first?.chordLabel && grip.size && !mutedBass
+        ? matchingDiagram(source,first,[...grip].map(([s,n])=>[s,n.fret])):undefined
+      if(first && (diagram || grip.size>=3 || (grip.size>=2 && (first.notes.length>1 || mutedBass)))){
         rest(first.start)
         const notes=[...grip.values()].sort((a,b)=>b.string-a.string).map(n=>({...n,end}))
-        if(first.notes.length===1)inferred.add(first.id)
-        targets.push({...first,notes,end,grade:'display',chordLabel:first.chordLabel||chordName(notes)})
+        if(first.notes.length===1)picked.add(first.id)
+        const shape:Target={...first,notes,end,grade:'display',chordLabel:first.chordLabel||chordName(notes)}
+        targets.push(shape)
+        // A picked pattern can have an explicit diagram. Grouping attacks
+        // and identifying where the shape came from are separate decisions.
+        const hand=diagram?heldShape(source,shape,diagram):shape
+        hands.set(first.id,{...hand,source:diagram
+          ? first.chordFrets?'原谱和弦图':'和弦库手型'
+          : first.chordLabel?'原谱和弦名':'推算和弦'})
         cursor=end
       }
       first=undefined
@@ -92,20 +133,22 @@ export function chordPractice(source:PracticeScore){
   }
   // The left hand holds one shape while the right hand follows the actual
   // notes. Keep a shared shape reference for each attack, including repeats.
-  const attacks:Target[]=[], shapes:Target[]=[]
+  const attacks:Target[]=[], shapes:SongShape[]=[]
   let cursor=0
   for(const shape of targets){
-    if(!inferred.has(shape.id)){
+    // Diagram-only strings must never become attacks or scoring targets.
+    const hand=hands.get(shape.id)??shape
+    if(!picked.has(shape.id)){
       attacks.push(shape)
-      shapes.push(shape)
+      shapes.push(hand)
       continue
     }
     while(cursor<source.targets.length && source.targets[cursor]!.start<shape.end){
       const t=source.targets[cursor++]!
       if(t.start<shape.start)continue
       attacks.push(t.start===shape.start?{...t,chordLabel:shape.chordLabel!}:t)
-      shapes.push(shape)
+      shapes.push(hand)
     }
   }
-  return {score:{...source,targets},inferred,playback:{...source,targets:attacks},shapes}
+  return {score:{...source,targets},playback:{...source,targets:attacks},shapes}
 }

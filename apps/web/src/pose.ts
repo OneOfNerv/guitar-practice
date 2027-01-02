@@ -8,6 +8,18 @@ export function contactX(fret:number, fraction = .75) {
   return mix(fretWire(fret-1),fretWire(fret),fraction)
 }
 
+// Pan the neck to keep the four playable frets in the hand camera. The
+// fret spacing shrinks geometrically, so one affine transform also maps
+// the hand rig, including its animated fingertips, onto the physical frets.
+export function neckView(capo:number,base:number){
+  const zero=capo+base
+  const scale=Math.max(.79,2**(-zero/12))
+  const origin=Math.min(960,fretWire(zero))
+  const offset=origin-scale*fretWire(0)
+  const wire=(physical:number)=>offset+scale*fretWire(physical-zero)
+  return {scale,offset,wire}
+}
+
 export function targets(grip: Grip) {
   const stops = grip.map(p => {
     // Offset adjacent fingertips within fret two for Am, keeping the

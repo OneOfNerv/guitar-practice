@@ -78,7 +78,7 @@ input { width: 20px; height: 20px; accent-color: var(--accent) }
 .guitar.mirror { transform: translateY(-50%) scaleX(-1) }
 .guitar img { width: 100%; height: 100%; filter: drop-shadow(0 14px 10px #29160142); user-select: none }
 .string {
-  position: absolute; left: 38.2%; width: 61.8%; height: 6.55%; transform: translateY(-50%);
+  position: absolute; left: var(--string-start); width: calc(100% - var(--string-start)); height: 6.55%; transform: translateY(-50%);
   display: flex; align-items: center; justify-content: flex-start;
 }
 .string span { position: absolute; right: 3%; color: white; font-size: clamp(12px,1.6svh,17px); font-weight: 600; text-shadow: 0 1px 4px black; background: #211208cd; padding: 0 5px; border-radius: 6px }
@@ -152,7 +152,7 @@ nav [aria-pressed=true] b { color: white }
   output { order: 4; margin: auto; position: absolute; top: 112%; right: 0 }
   .stage.demo .guitar { left: -43%; width: 184% }
   .stage.demo .mirror { left: auto; right: -43% }
-  .demo .string { width: 39% }
+  .demo .string { width: calc(77.2% - var(--string-start)) }
   .demo .string span { left: auto; right: 1% }
   .stage { margin-top: 35px }
 }
@@ -236,6 +236,8 @@ aside#practice {
 .rewind svg { width: 20px }
 .title { position: relative; display:grid; min-height:44px; align-content:center }
 .title .tempo { align-self:stretch; min-height:44px; padding-top:24px; margin-top:-24px }
+.tempo .trackLabel { overflow:hidden; text-overflow:ellipsis; white-space:pre }
+@media(max-width:790px){.tempo .trackLabel{display:none}}
 .title h1 { pointer-events:none }
 #practice .presets button { font-size: 13px; flex:1; min-width:0 }
 #practice .presets [aria-pressed=true] { color:white; background:var(--accent) }
@@ -272,7 +274,7 @@ aside#practice {
   .stage { height:calc(59svh - 121px); margin-top:0 }
   .stage .guitar, .stage.demo .guitar { width:min(100%, 118svh); left:50%; right:auto; transform: translate(-50%,-50%); height:100% }
   .stage .guitar.mirror { transform:translate(-50%,-50%) scaleX(-1) }
-  .stage .guitar .string { width:61.8% }
+  .stage .guitar .string { width:calc(100% - var(--string-start)) }
   .stage .guitar .string span { left:auto; right:1%; font-size:9px }
   nav, nav.chords { display:flex; flex-wrap:nowrap; margin-top:5px; padding:2px; gap:2px }
   nav button, .chords button:not(.step) { min-height:44px; font-size:11px }

@@ -1,6 +1,60 @@
 import { expect, test } from '@playwright/test'
 
 const study='packages/gp-adapter/tests/study.gp5'
+test('GP5 tempo follows mid-bar changes, speed multiplier and repeats',async({page})=>{
+  await page.goto('/?library')
+  await page.locator('input[type=file]').setInputFiles(study)
+  await expect(page.getByText(/起始 80 BPM · 4\/4 拍/)).toBeVisible()
+  await page.getByText('保存并练习').click()
+  const speed=page.getByLabel('速度与循环')
+  await expect(speed).toContainText('1× · 80 BPM')
+  await speed.click()
+  await page.getByRole('button',{name:'0.5×',exact:true}).click()
+  await page.keyboard.press('Escape')
+  const next=page.getByText('下一节',{exact:true})
+  await next.click()
+  await next.click()
+  await expect(speed).toContainText('0.5× · 40 BPM')
+  await page.getByLabel('4弦0品',{exact:true}).click()
+  await expect(speed).toContainText('0.5× · 60 BPM')
+  await page.getByText(/曲谱信息/).click()
+  await expect(page.locator('#details')).toContainText('原速 120 BPM · 练习 60 BPM')
+  await expect(page.locator('#details')).toContainText('没有和弦名标注')
+  await page.keyboard.press('Escape')
+  await next.click()
+  await expect(speed).toContainText('0.5× · 40 BPM')
+})
+
+test('score view places the hand beyond the capo, including mirrored and non-WebGL displays',async({page})=>{
+  await page.addInitScript(()=>{
+    const getContext=HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext=new Proxy(getContext,{
+      apply(target,canvas,args){return args[0]==='webgl2'?null:Reflect.apply(target,canvas,args)}
+    })
+  })
+  await page.goto('/?library')
+  await page.locator('input[type=file]').setInputFiles(study)
+  await page.getByText('保存并练习').click()
+  await page.getByText('下一节',{exact:true}).click()
+  await expect(page.locator('.hand canvas')).toBeVisible()
+  const finger=page.locator('.hand span[data-index="0"]')
+  await expect(finger).toHaveCSS('opacity','1')
+  for(const mirrored of [false,true]){
+    if(mirrored){
+      await page.getByLabel('显示设置').click()
+      await page.getByLabel('左手镜像').check()
+      await page.keyboard.press('Escape')
+    }
+    const capo=(await page.locator('.capo').boundingBox())!
+    const pad=(await finger.boundingBox())!
+    const centre=pad.x+pad.width/2
+    const fret=(await page.locator('.fret-number').filter({hasText:/^3$/}).boundingBox())!
+    expect(Math.abs(centre-fret.x-fret.width/2)).toBeLessThan(20)
+    if(mirrored)expect(centre).toBeLessThan(capo.x)
+    else expect(centre).toBeGreaterThan(capo.x+capo.width)
+  }
+})
+
 test('picking hand follows the selected track, chord attacks and rests and can be hidden',async({page})=>{
   await page.goto('/?library')
   await page.locator('input[type=file]').setInputFiles(study)
@@ -39,7 +93,7 @@ test('right-hand slow replay animates through a downstroke and shows the returni
   await page.getByLabel('下一拍').click()
   await expect(right).toContainText('上扫 1→3 弦')
 })
-test('slow fingering demo can stop, land on the next song chord and return to fret display',async({page})=>{
+test('slow fingering demo lands on physical frets and keeps the same grip in score view',async({page})=>{
   await page.setViewportSize({width:320,height:568})
   await page.goto('/?library')
   await page.locator('input[type=file]').setInputFiles(study)
@@ -50,13 +104,16 @@ test('slow fingering demo can stop, land on the next song chord and return to fr
   await click('停止示范')
   await expect(page.locator('.position-note')).toContainText('第 1 小节')
   await click('慢看换指')
-  await expect(page.locator('.hand')).toHaveAttribute('aria-label','1 指按 2 弦 1 品，3 指按 6 弦 3 品')
-  await expect(page.locator('.positions')).toContainText('无名指 6 弦 3 品')
+  await expect(page.locator('.hand')).toHaveAttribute('aria-label','1 指按 2 弦 3 品，3 指按 6 弦 5 品')
+  await expect(page.locator('.positions')).toContainText('无名指 6 弦 5 品')
   await expect(page.locator('.position-note')).toContainText('第 2 小节')
   await expect(page.locator('.song-controls')).toBeInViewport({ratio:.99})
   await click('曲谱')
-  await expect(page.locator('.hand')).toHaveCount(0)
-  await expect(page.locator('.guitar .spot')).toHaveCount(2)
+  await expect(page.locator('.hand span:visible')).toHaveCount(2)
+  await expect(page.getByLabel('变调夹 · 第 2 品')).toBeVisible()
+  await expect(page.getByLabel('6弦3品、2弦1品')).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('6 弦 · 5 品')
+  await expect(page.locator('.guitar .spot')).toHaveCount(0)
 })
 
 test('song practice preserves track, bar, loop and speed across drills, center and history',async({page})=>{
@@ -82,7 +139,7 @@ test('song practice preserves track, bar, loop and speed across drills, center a
   await expect(page.locator('h1')).toHaveText('Two strings')
   await expect(page.getByLabel('6弦3品、2弦1品')).toBeVisible()
   await expect(page.locator('.hand span:visible')).toHaveCount(2)
-  await expect(page.locator('.hand')).toHaveAttribute('aria-label',/1 指按 2 弦 1 品.*3 指按 6 弦 3 品/)
+  await expect(page.locator('.hand')).toHaveAttribute('aria-label',/1 指按 2 弦 3 品.*3 指按 6 弦 5 品/)
   await expect(page.locator('.coach')).toContainText('建议指法')
   await button('下一组').click()
   await expect(page.locator('.position-note')).toContainText('第 4 小节')
@@ -200,6 +257,7 @@ test('selected track survives reload',async({page})=>{
   await page.getByRole('radio',{name:/Open/}).check()
   await page.getByText('保存并练习').click()
   await expect(page.getByLabel('6弦0品')).toBeVisible()
+  await expect(page.locator('.capo')).toHaveCount(0)
   await page.reload()
   await page.getByRole('button',{name:/Two strings/}).click()
   await expect(page.getByLabel('6弦0品')).toBeVisible()

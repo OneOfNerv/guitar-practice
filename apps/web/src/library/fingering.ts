@@ -3,7 +3,7 @@ import type {Grip, Stop} from '../exercise'
 import {dictionary} from '../drills/dictionary'
 
 export const fingerNames=['食指','中指','无名指','小指']
-export const locationOf=(p:Stop)=>p.string+(p.barreTo?'–'+p.barreTo:'')+' 弦 '+p.fret+' 品'
+export const locationOf=(p:Stop,capo=0)=>p.string+(p.barreTo?'–'+p.barreTo:'')+' 弦 '+(p.fret+capo)+' 品'
 const same=(a:Stop,b:Stop)=>a.string===b.string && a.fret===b.fret && a.barreTo===b.barreTo
 const fingers:Finger[]=[1,2,3,4]
 
@@ -68,14 +68,14 @@ export function fingering(notes:Pick<Note,'string'|'fret'|'finger'>[],previous:G
     source:pressed.every(n=>n.finger)?'原谱指法':'建议指法'}
 }
 
-export function changeHints(from:Fingering,to:Fingering){
+export function changeHints(from:Fingering,to:Fingering,capo=0){
   if(to.source==='仅示弦品' || from.source==='仅示弦品')return ['请对照六线谱调整手型']
   const hints:string[]=[]
   for(const finger of fingers){
     const name=fingerNames[finger-1]!
     const a=from.grip.find(p=>p.finger===finger), b=to.grip.find(p=>p.finger===finger)
     if(a && b && same(a,b))hints.push(name+'不动')
-    else if(b)hints.push(name+(b.barreTo?'横按 ':a?'移到 ':'按 ')+locationOf(b))
+    else if(b)hints.push(name+(b.barreTo?'横按 ':a?'移到 ':'按 ')+locationOf(b,capo))
     else if(a)hints.push('抬起'+name)
   }
   return hints.length?hints:['保持空弦']
